@@ -1,0 +1,12 @@
+{
+  "schemaVersion":"1.0.0","kind":"fixture","generatedAt":"2026-12-31T09:00:00Z",
+  "competition":"Example competition",
+  "leaderboard":[{"at":"2026-12-25T10:00:00Z","score":0.671,"rank":812},{"at":"2026-12-26T10:00:00Z","score":0.684,"rank":706},{"at":"2026-12-27T10:00:00Z","score":0.681,"rank":728},{"at":"2026-12-28T10:00:00Z","score":0.698,"rank":552},{"at":"2026-12-29T10:00:00Z","score":0.702,"rank":501},{"at":"2026-12-30T10:00:00Z","score":0.711,"rank":440},{"at":"2026-12-31T09:00:00Z","score":0.716,"rank":402}],
+  "incumbent":{"name":"Example baseline","score":0.716,"rank":402},
+  "agents":[{"id":"worker-01","role":"research","state":"running","provider":"codex","model":"example-model","effort":"high","updatedAt":"2026-12-31T09:00:00Z"},{"id":"worker-02","role":"routine","state":"running","provider":"textgnehub","model":"example-model","effort":"medium","updatedAt":"2026-12-31T09:00:00Z"},{"id":"worker-03","role":"audit","state":"queued","provider":"codex","model":"example-model","effort":"low","updatedAt":"2026-12-31T09:00:00Z"}],
+  "experiments":[{"id":"EXP-003","method":"Feature ablation","state":"accepted","score":0.716,"delta":0.005,"updatedAt":"2026-12-31T09:00:00Z"},{"id":"EXP-002","method":"Regularized baseline","state":"rejected","score":0.704,"delta":-0.007,"updatedAt":"2026-12-30T09:00:00Z"},{"id":"EXP-001","method":"Baseline refresh","state":"accepted","score":0.711,"delta":0.009,"updatedAt":"2026-12-29T09:00:00Z"}],
+  "intelligence":[{"id":"signal-01","category":"leaderboard","title":"Leaderboard snapshot collected","observedAt":"2026-12-31T09:00:00Z"},{"id":"signal-02","category":"notebook","title":"Public notebook metadata refreshed","observedAt":"2026-12-30T09:00:00Z"},{"id":"signal-03","category":"discussion","title":"Discussion index refreshed","observedAt":"2026-12-29T09:00:00Z"}],
+  "resources":{"activeWorkers":2,"maxWorkers":3,"cpuPercent":42,"memoryPercent":55},
+  "budget":{"currency":"USD","spent":3.4,"limit":10},
+  "health":{"state":"healthy","message":"Example services responding"}
+}
