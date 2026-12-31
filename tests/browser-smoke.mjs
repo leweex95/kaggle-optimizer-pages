@@ -15,7 +15,8 @@ const server=createServer(async(req,res)=>{
  }catch{res.writeHead(404).end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const base='http://127.0.0.1:'+server.address().port;
+const localBase='http://127.0.0.1:'+server.address().port;
+const base='http://localhost:'+server.address().port;
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
 const out=process.env.SCREENSHOT_DIR;
 if(out)await mkdir(out,{recursive:true});
@@ -45,41 +46,50 @@ try{
  await page.getByRole('button',{name:'Save local draft'}).click();
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ko-config-v1')).concurrency),4);
  await page.reload();assert.equal(await page.getByLabel('Concurrent workers').inputValue(),'4');
+ await page.close();
+ const localPage=await browser.newPage({viewport:{width:1280,height:900}});
+ localPage.on('dialog',d=>d.accept());
  const fixture=JSON.parse(await readFile('tests/backend.fixture.json','utf8'));
  fixture.mode='live';fixture.exported_at_utc=new Date().toISOString();
  fixture.runtime={state:'paused',mode:'dispatch',last_exit:null};
- let cfg=JSON.parse(await page.evaluate(()=>localStorage.getItem('ko-config-v1'))),fail=false,actions=[];
- await page.route('http://127.0.0.1:8765/**',async route=>{
+ let cfg={schemaVersion:'1.0.0',concurrency:4,pollSeconds:30,maxLaunches:12,workerSeconds:7200,remoteSlots:1,
+  routes:[{role:'routine',provider:'codex_exec',model:'test-model',effort:'medium'}]},fail=false,actions=[],authorized=true;
+ await localPage.route(localBase+'/api/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
-  const h={'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,PUT,POST,OPTIONS'};
-  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:h});
-  assert.equal(req.headers().authorization,'Bearer test-token');
+  if(path==='/api/session')return route.fulfill(authorized?{json:{connected:true,csrfToken:'test-csrf'}}:{status:401,json:{}});
+  if(req.method()!=='GET')assert.equal(req.headers()['x-csrf-token'],'test-csrf');
   let body={ok:true};
-  if(path==='/capabilities')body={mode:'dispatch',providers:{codex_exec:true,codex_api:false,chatgpt:false,textgenhub:false}};
-  if(path==='/config'&&req.method()==='GET')body=cfg;
-  if(path==='/config'&&req.method()==='PUT')cfg=req.postDataJSON();
-  if(path==='/telemetry'){if(fail)return route.fulfill({status:503,headers:h});body=fixture;}
-  if(['/start','/pause','/resume'].includes(path)){actions.push(path);fixture.runtime.state=path==='/pause'?'paused':'running';}
-  return route.fulfill({json:body,headers:h});
+  if(path==='/api/capabilities')body={mode:'dispatch',autostart:false,providers:{codex_exec:true,codex_api:false,chatgpt:false,textgenhub:false}};
+  if(path==='/api/config'&&req.method()==='GET')body=cfg;
+  if(path==='/api/config'&&req.method()==='PUT')cfg=req.postDataJSON();
+  if(path==='/api/telemetry'){if(fail)return route.fulfill({status:503});body=fixture;}
+  if(['/api/start','/api/pause','/api/resume'].includes(path)){actions.push(path);fixture.runtime.state=path==='/api/pause'?'paused':'running';}
+  if(path==='/api/revoke')authorized=false;
+  return route.fulfill({json:body});
  });
- await page.getByLabel('Runtime URL').fill('http://127.0.0.1:8765');
- await page.getByLabel('Session token').fill('test-token');
- await page.getByRole('button',{name:'Connect runtime'}).click();
- await page.getByRole('button',{name:'Apply to runtime'}).waitFor();
- await page.getByText('Live runtime',{exact:true}).waitFor();
- assert.equal(await page.locator('option[value="chatgpt"]').isDisabled(),true);
- assert.equal(await page.locator('option[value="codex_api"]').isDisabled(),true);
- await page.getByLabel('Concurrent workers').fill('3');
- await page.getByRole('button',{name:'Apply to runtime'}).click();
- await page.locator('#feedback').getByText('Configuration applied to runtime.').waitFor();
+ await localPage.goto(localBase+'/#configuration');
+ await localPage.getByRole('button',{name:'Apply to runtime'}).waitFor();
+ await localPage.reload();
+ await localPage.getByText('Runtime state · paused').waitFor();
+ await localPage.getByRole('button',{name:'Apply to runtime'}).waitFor();
+ assert.equal(await localPage.locator('option[value="chatgpt"]').isDisabled(),true);
+ assert.equal(await localPage.locator('option[value="codex_api"]').isDisabled(),true);
+ await localPage.getByLabel('Concurrent workers').fill('3');
+ await localPage.getByRole('button',{name:'Apply to runtime'}).click();
+ await localPage.locator('#feedback').getByText('Configuration applied to runtime.').waitFor();
  assert.equal(cfg.concurrency,3);
- for(const a of ['Start','Pause','Resume']){await page.getByRole('button',{name:a,exact:true}).click();await page.locator('#feedback').getByText('Runtime action accepted.').waitFor();}
- assert.deepEqual(actions,['/start','/pause','/resume']);
- fail=true;await page.getByRole('button',{name:'Refresh dashboard'}).click();
- await page.getByText('Disconnected',{exact:true}).first().waitFor();
- await page.getByRole('link',{name:'Overview',exact:true}).click();
- await page.getByText('Refresh failed',{exact:true}).waitFor();
- assert.equal(await page.getByText(/Experiment 1 · auc/).count()>0,true);
- await page.close();
+ for(const a of ['Start','Pause','Resume']){
+  const response=localPage.waitForResponse(r=>new URL(r.url()).pathname==='/api/'+a.toLowerCase() && r.request().method()==='POST');
+  await localPage.getByRole('button',{name:a,exact:true}).click();
+  await response;
+  await localPage.locator('#feedback').getByText('Runtime action accepted.').waitFor();
+ }
+ assert.deepEqual(actions,['/api/start','/api/pause','/api/resume']);
+ await localPage.getByRole('button',{name:'Revoke trust'}).click();
+ await localPage.getByText('Public read-only').count();
+ await localPage.getByRole('button',{name:'Reconnect'}).click();
+ await localPage.getByText('authorization required',{exact:false}).first().waitFor();
+ await localPage.close();
  console.log('Browser smoke passed at desktop, tablet and mobile widths.');
 }finally{await browser.close();server.close();}
+

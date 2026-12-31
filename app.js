@@ -1,10 +1,29 @@
+import {isLocalDashboard,createLocalConnection} from './connection.js';
 import {decodeSnapshot} from './wire.js';
-import {validateTelemetry,connectionState,defaultConfig,validateConfig,localEndpoint} from './telemetry.js';
+import {validateTelemetry,connectionState,defaultConfig,validateConfig} from './telemetry.js';
 import {icon} from './icons.js';
 import {esc,label,bindChart} from './ui.js';
 import * as views from './views.js';
 import {configuration,routeRow,readDraft,showErrors,providerAllowed} from './config-ui.js';
 const $=s=>document.querySelector(s);
+const local=isLocalDashboard(location), connectionClient=createLocalConnection(location);
+let connection=local?'connecting':'public', reconnectTimer;
+async function connectLocal(){
+ if(!local||connection==='disconnected')return;
+ try{
+  await connectionClient.session();
+  capabilities=await (await request('/api/capabilities')).json();
+  const c=validateConfig(await (await request('/api/config')).json());
+  persist(c);endpoint='/api';token='cookie';connection='connected';
+  switchMode('runtime');
+ }catch(e){
+  token='';endpoint='';capabilities=null;
+  connection=e.message==='Authorization required'?'authorization required':'reconnecting';
+  error=connection==='reconnecting'?'Runtime stopped or unreachable. Reconnecting…':'Open the desktop shortcut to authorize this browser.';
+  render();clearTimeout(reconnectTimer);
+  if(connection==='reconnecting')reconnectTimer=setTimeout(connectLocal,5000);
+ }
+}
 const names=['Overview','Intelligence','Agents','Experiments','Resources','Configuration','About'];
 const resolve=()=>names.find(n=>n.toLowerCase()===location.hash.slice(1))?.toLowerCase()??'overview';
 let view=resolve(), mode='snapshot', data=null, error='', endpoint='',token='',capabilities=null;
@@ -12,7 +31,7 @@ let applied=defaultConfig(), draft=structuredClone(applied), dirty=false, genera
 try{const saved=localStorage.getItem('ko-config-v1');if(saved)applied=validateConfig(JSON.parse(saved));}catch{}
 draft=structuredClone(applied);
 const freshness=()=>connectionState(data);
-const state=()=>({mode,data,error,freshness:freshness(),draft,capabilities});
+const state=()=>({mode,data,error,freshness:freshness(),draft,capabilities,local,connection});
 const announce=(s,bad=false)=>{
  const n=$('#announcer');n.textContent=s;
  let f=$('#feedback');if(!f){f=document.createElement('div');f.id='feedback';f.setAttribute('role','status');$('#main').prepend(f);}
@@ -22,6 +41,11 @@ function renderStatus(){
  const fresh=freshness();
  let text=mode==='demo'?'Synthetic demo':error||fresh==='disconnected'?'Disconnected':mode==='runtime'?(fresh==='stale'?'Runtime · stale':'Live runtime'):data?(fresh==='stale'?'Stale snapshot':'Published snapshot'):'Disconnected';
  $('#status').className='status '+(mode==='demo'?'demo':error||!data||fresh==='disconnected'?'off':fresh==='stale'?'stale':mode==='runtime'?'live':'snapshot');
+ if(local && connection!=='connected'){
+  text=connection[0].toUpperCase()+connection.slice(1);$('#status').className='status off';
+ } else if(local && mode==='runtime'){
+  text='Connected';$('#status').className='status live';
+ }
  $('#status').textContent=text;
 }
 function render(){
@@ -34,12 +58,13 @@ function render(){
  $('#main').innerHTML=pages[view]();
  if(view==='overview')bindChart(data?.leaderboard);
 }
-function schedule(){clearTimeout(timer);if(mode!=='demo')timer=setTimeout(()=>refresh(),mode==='runtime'?60000:120000);}
+function schedule(){clearTimeout(timer);if(mode!=='demo' && (!local||connection==='connected'))timer=setTimeout(()=>refresh(),mode==='runtime'?60000:120000);}
 async function request(url,opts={}){
+ opts=await connectionClient.prepare(url,opts);
  const res=await fetch(url,{...opts,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
  if(!res.ok){
   if(res.status===409)throw Error('Pause and wait for workers to drain before applying settings.');
-  if(res.status===401||res.status===403)throw Error('Authentication failed. Reconnect with the current session token.');
+  if(res.status===401||res.status===403)throw Error('Authentication failed. Open the desktop shortcut to authorize this browser.');
   throw Error('Request failed (HTTP '+res.status+').');
  }
  return res;
@@ -50,17 +75,25 @@ async function refresh(){
  inFlight=true;$('#refresh').disabled=true;
  try{
   const url=m==='demo'?'./data/fixture.json':m==='runtime'?base+'/telemetry':'./data/telemetry.json';
-  const raw=await (await request(url,m==='runtime'?{headers:{Authorization:'Bearer '+auth}}:{})).json();
+  const raw=await (await request(url,{})).json();
   const next=raw===null&&m==='snapshot'?null:raw?.schema_version?decodeSnapshot(raw):validateTelemetry(raw);
   if(m==='demo'&&next?.kind!=='fixture'||m!=='demo'&&next?.kind==='fixture')throw Error('Unexpected telemetry source.');
   if(rev===generation){data=next;error='';}
- }catch(e){if(rev===generation)error=m==='runtime'?'Check the runtime, session token and CORS settings.':'Check the published telemetry and try again.';}
+ }catch(e){if(rev===generation){
+  if(m==='runtime' && local){
+   connection='reconnecting';error='Runtime stopped or unreachable. Reconnecting…';
+   clearTimeout(reconnectTimer);reconnectTimer=setTimeout(connectLocal,5000);
+  } else error='Check the published telemetry and try again.';
+ }}
  finally{
   inFlight=false;$('#refresh').disabled=false;
   if(rev!==generation){refresh();return;}
   if(view!=='configuration'&&view!=='experiments')render();
   else if(view==='experiments')render();
-  else renderStatus();
+  else {
+   renderStatus();const runtimeState=$('#runtime-state');
+   if(runtimeState && mode==='runtime' && !error)runtimeState.textContent='Runtime state · '+(data?.runtime?.state??'Not reported');
+  }
   schedule();
  }
 }
@@ -74,13 +107,22 @@ function remember(){
  const form=$('#config-form');if(!form)return;
  const {c}=readDraft(form);draft=c;
 }
-function headers(){return {Authorization:'Bearer '+token};}
+function headers(){return {};}
 $('#refresh').innerHTML=icon('refresh');
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-action],#refresh');if(!b)return;
  const a=b.dataset.action??'refresh';
  try{
   if(a==='refresh'){await refresh();return;}
+  if(a==='reconnect'){connection='connecting';await connectLocal();return;}
+  if(['disconnect','revoke','autostart'].includes(a)){
+   if(!local||mode!=='runtime')throw Error('Local connection required.');
+   if(a==='revoke'&&!confirm('Revoke trust for this browser?'))return;
+   await request('/api/'+a,{method:'POST',body:JSON.stringify(a==='autostart'?{enabled:!capabilities.autostart}:{})});
+   if(a==='autostart'){capabilities=await (await request('/api/capabilities')).json();render();announce('Login startup updated.');}
+   else{connection='disconnected';clearTimeout(timer);clearTimeout(reconnectTimer);switchMode('snapshot');}
+   return;
+  }
   if(a==='demo'){switchMode('demo');return;}
   if(a==='snapshot'){switchMode('snapshot');return;}
   if(a==='add-route'){
@@ -107,14 +149,6 @@ document.addEventListener('click',async e=>{
 document.addEventListener('submit',async e=>{
  e.preventDefault();
  try{
-  if(e.target.id==='connect-form'){
-   const f=new FormData(e.target),base=localEndpoint(f.get('endpoint')),secret=String(f.get('token')).trim();
-   if(!secret)throw Error('Enter the session token.');
-   const h={Authorization:'Bearer '+secret};
-   const caps=await (await request(base+'/capabilities',{headers:h})).json();
-   const c=validateConfig(await (await request(base+'/config',{headers:h})).json());
-   endpoint=base;token=secret;capabilities=caps;persist(c);switchMode('runtime');return;
-  }
   if(e.target.id==='config-form'){
    const {c,errors}=readDraft(e.target);
    for(const r of c.routes)if(!providerAllowed(r.provider,capabilities))errors.push(['provider','Select an available provider.']);
@@ -144,3 +178,4 @@ document.addEventListener('change',async e=>{
 });
 window.addEventListener('hashchange',()=>{remember();view=resolve();render();$('#main').focus({preventScroll:true});});
 render();refresh();
+if(local)connectLocal();

@@ -16,13 +16,14 @@ export function routeRow(r,caps){
  '<button type="button" class="subtle" data-action="remove-route" aria-label="Remove route">Remove</button></div>';
 }
 export function configuration(s){
- const c=s.draft, connected=s.mode==='runtime'&&!s.error;
+ const c=s.draft, connected=s.local && s.mode==='runtime' && s.connection==='connected';
  return heading('Configuration','Connect a runtime and manage execution settings.')+
  panel('Local runtime','Authenticated loopback connection',
- '<div class="runtime-summary"><div>'+badge(connected?'running':'offline')+' <b>'+esc(connected?'Connected':'Disconnected')+'</b><p>'+esc(connected?'Runtime state · '+(s.data?.runtime?.state??'Not reported'):'Use the URL and session token printed by the runtime.')+'</p></div>'+
- (connected?'<div class="actions">'+['start','pause','resume'].map(a=>'<button data-action="runtime-'+a+'">'+label(a)+'</button>').join('')+'<button data-action="snapshot">Disconnect</button></div>':'')+'</div>'+
- (!connected?'<form id="connect-form" class="form"><div class="fields"><label class="field"><span>Runtime URL</span><input name="endpoint" type="url" required placeholder="http://127.0.0.1:8765"></label>'+
- '<label class="field"><span>Session token '+tip('Kept in page memory only. Use the token printed by your local runtime.')+'</span><input name="token" type="password" autocomplete="off" required></label></div><div class="actions"><button class="primary" type="submit">Connect runtime</button></div></form>':'') )+
+ '<div class="runtime-summary"><div>'+badge(connected?'running':'offline')+' <b>'+esc(connected?'Connected':s.local?s.connection:'Public read-only')+'</b><p id="runtime-state">'+esc(connected?'Runtime state · '+(s.data?.runtime?.state??'Not reported'):'Open the Kaggle Optimizer desktop shortcut to access local controls.')+'</p></div>'+
+ (connected?'<div class="actions">'+['start','pause','resume'].map(a=>'<button data-action="runtime-'+a+'">'+label(a)+'</button>').join('')+
+ '<button data-action="disconnect">Disconnect</button><button data-action="revoke">Revoke trust</button>'+
+ '<button data-action="autostart">'+(s.capabilities?.autostart?'Disable':'Enable')+' login startup</button></div>':
+ s.local?'<div class="actions"><button data-action="reconnect">Reconnect</button></div>':'')+'</div>')+
  panel('Execution settings',connected?'Changes require a paused, drained runtime.':'Local draft · Connect a runtime to apply these settings.',
  '<form id="config-form" class="form" novalidate><h3>Limits</h3><div class="fields">'+
  field('concurrency','Concurrent workers',c.concurrency,1,64,'Maximum simultaneous workers.')+
@@ -57,3 +58,4 @@ export function showErrors(errors){
  for(const [name] of errors)document.querySelectorAll('#config-form [name="'+name+'"]').forEach(n=>n.setAttribute('aria-invalid','true'));
  const el=document.querySelector('#form-errors');if(el)el.innerHTML=errors.length?'<ul>'+errors.map(([,m])=>'<li>'+esc(m)+'</li>').join('')+'</ul>':'';
 }
+

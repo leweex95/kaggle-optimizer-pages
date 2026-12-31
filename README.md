@@ -26,9 +26,12 @@ Build first. The smoke test checks desktop, tablet and mobile navigation, overfl
 
 ## Runtime connection
 
-Start the private coordinator using its documented command and trusted task manifest. Under Configuration enter the printed loopback URL and session token. Tokens remain in page memory. Pause and drain before applying settings. Runtime endpoints remain `/capabilities`, `/config`, `/telemetry`, `/start`, `/pause`, and `/resume`. The runtime validates provider entitlement and operator budgets. Standalone ChatGPT and TextGenHub are unavailable. Paid API routing requires explicit runtime capability.
-
-Dashboard refresh runs independently of the scientific polling interval. Failed refreshes retain the last valid data with a visible warning. Source changes discard the previous source's data. Local drafts are stored in browser storage and can be exported or imported as validated JSON.
+Public Pages provides read-only snapshots and synthetic demos and never probes
+loopback. For local controls, run the backend's
+`scripts/Install-OptimizerLocal.ps1` once and open the desktop shortcut.
+The locally served dashboard authorizes the browser and renews sessions using
+same-origin requests. Pause and drain before applying settings. See the backend's
+`docs/dashboard-runtime.md` for setup, security and provider limits.
 
 ## Data and security
 
@@ -41,3 +44,4 @@ The private exporter must review all values before publication. Schema validatio
 ## Deployment
 
 Pull requests build and verify the static deployment artifact in Chromium. Pushes to master deploy through GitHub Pages Actions. The deployed site is https://leweex95.github.io/kaggle-optimizer-pages/.
+
