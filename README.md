@@ -38,9 +38,13 @@ A snapshot is marked live for five minutes after its generation time, then stale
 
 Configuration is saved in browser local storage. Export/import exchanges
 validated versioned JSON with concurrency, polling, launch and worker limits,
-remote slots and role routes. A loopback runtime connection supports authenticated
-configuration and lifecycle controls. The token stays in page memory. See
-the backend runtime guide for mode-specific limits and CORS setup.
+remote slots and role routes. Public Pages provides read-only telemetry and
+synthetic fixtures. It never probes a local runtime.
+
+For authenticated controls, use the Windows desktop shortcut created by the
+backend's `scripts/Install-OptimizerLocal.ps1`. The same dashboard is served
+locally, with first-time browser authorization and automatic session renewal.
+See the backend's `docs/dashboard-runtime.md` for setup and security details.
 
 ## Deployment and security
 
@@ -50,17 +54,13 @@ The private exporter must sanitize and review every value before publication. Sc
 
 ## Backend integration
 
-The dashboard also accepts the private backend's version 1 snake_case
-telemetry contract through `wire.js`. Published snapshots show observation
-freshness. A local authenticated runtime provides configuration and lifecycle
-controls. Connect under Configuration using the URL and session token printed
-by `python -m kaggle_optimizer.runtime` in the backend checkout. See the
-backend's `docs/dashboard-runtime.md` for the startup command and mode-specific
-limits. Pause and drain before applying changes. The example fixture remains
-explicitly synthetic. Public snapshots are read-only and the token is kept in
-memory only.
+The dashboard accepts the backend's version 1 snake_case telemetry through
+`wire.js`. Published snapshots show observation freshness. When served by the
+local backend at 127.0.0.1, the connection adapter uses same-origin authenticated
+API requests and CSRF protection. No bearer token entry is required.
 
 The backend exports aggregate notebook and discussion coverage, registry
 outcomes and host-scoped worker data. Unknown cost is displayed as unmeasured.
 Standalone ChatGPT and TextGenHub are unavailable. Paid API access requires
 explicit operator configuration and a budget.
+

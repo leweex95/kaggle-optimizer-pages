@@ -1,10 +1,32 @@
+import {isLocalDashboard, createLocalConnection} from './connection.js';
 import {decodeSnapshot} from './wire.js';
-import {validateTelemetry, connectionState, defaultConfig, validateConfig, localEndpoint} from './telemetry.js';
+import {validateTelemetry, connectionState, defaultConfig, validateConfig} from './telemetry.js';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const views = [['Overview','◫'],['Intelligence','⌁'],['Agents','♙'],['Experiments','▤'],['Resources','▥'],['Configuration','⚙']];
 let data=null, source='snapshot', endpoint='', token='', error='', timer, busy=false;
 let config=defaultConfig(), capabilities=null;
+const localHost = isLocalDashboard(location);
+const localConnection = createLocalConnection(location);
+let connection=localHost?'connecting':'public', reconnectTimer;
+const session=()=>localConnection.session();
+async function connectLocal() {
+ if(!localHost || connection==='disconnected') return;
+ try {
+  await session();
+  endpoint='/api'; token='cookie';
+  capabilities=await (await request('/api/capabilities')).json();
+  const remoteConfig=validateConfig(await (await request('/api/config')).json());
+  save(remoteConfig); connection='connected'; source='runtime'; error='';
+  render(); await refresh();
+ } catch(e) {
+  token=''; endpoint=''; capabilities=null; clearTimeout(timer);
+  connection=e.message==='Authorization required'?'authorization required':'reconnecting';
+  error=connection==='reconnecting'?'Runtime stopped or unreachable. Reconnecting…':'Open the desktop shortcut to authorize this browser.';
+  render(); clearTimeout(reconnectTimer);
+  if(connection==='reconnecting') reconnectTimer=setTimeout(connectLocal,5000);
+ }
+}
 try { const stored=localStorage.getItem('ko-config-v1'); if(stored) config=validateConfig(JSON.parse(stored)); } catch {}
 let view=views.find(([v])=>v.toLowerCase()===location.hash.slice(1))?.[0] ?? 'Overview';
 const fmt = n => n == null ? '—' : Number(n).toLocaleString(undefined,{maximumFractionDigits:4});
@@ -92,27 +114,30 @@ function configuration() {
  ['launches','Experiment / launch limit',config.maxLaunches,1,100000],['seconds','Worker seconds (continuous)',config.workerSeconds,1,1000000000],
  ['remote','Remote slots (continuous)',config.remoteSlots,1,64]].map(([n,l,v,min,max])=>'<label>'+l+'<input name="'+n+'" type="number" min="'+min+'" max="'+max+'" required value="'+v+'"></label>').join('')+
  '</div><h3>Provider routing</h3><div id="routes">'+config.routes.map(routeRow).join('')+'</div>'+
- '<div class="buttons"><button type="button" data-action="add-route">Add route</button><button class="primary" type="submit">Save settings</button><button type="button" data-action="export">Export JSON</button><label class="file-button">Import JSON<input id="import" type="file" accept=".json,application/json"></label><button type="button" data-action="apply">Apply to runtime</button></div></form></section>'+
- '<section class="panel"><div class="panel-head"><div><h2>Local runtime</h2><p>Connection '+(token?'configured':'disconnected')+'. Token stays in page memory.</p></div></div>'+
- '<form class="form" id="connect-form"><div class="fields"><label>Loopback runtime URL<input name="endpoint" type="url" placeholder="http://127.0.0.1:8765" value="'+esc(endpoint)+'" required></label><label>Bearer token<input name="token" type="password" autocomplete="off" required></label></div>'+
- '<div class="buttons"><button class="primary" type="submit">Connect runtime</button><button type="button" data-action="snapshot">Use public snapshot</button><button type="button" data-action="fixture">Load fixture</button></div></form>'+
- (token?'<div class="form"><p>Runtime: '+esc(data?.runtime?.state??'connecting')+' · '+esc(capabilities?.mode??'unknown')+'</p><div class="buttons">'+
- ['start','pause','resume'].map(a=>'<button data-action="runtime-'+a+'">'+a[0].toUpperCase()+a.slice(1)+'</button>').join('')+'</div></div>':'')+'</section>';
+ '<div class="buttons"><button type="button" data-action="add-route">Add route</button><button class="primary" type="submit">Save settings</button><button type="button" data-action="export">Export JSON</button><label class="file-button">Import JSON<input id="import" type="file" accept=".json,application/json"></label>'+(localHost?'<button type="button" data-action="apply">Apply to runtime</button>':'')+'</div></form></section>'+
+ '<section class="panel"><div class="panel-head"><div><h2>Local runtime</h2><p>'+esc(localHost?connection:'Public read-only dashboard')+'</p></div></div>'+
+ (localHost && token?'<div class="form"><p>Runtime: '+esc(data?.runtime?.state??'connecting')+' · '+esc(capabilities?.mode??'unknown')+'</p><div class="buttons">'+
+ ['start','pause','resume'].map(a=>'<button data-action="runtime-'+a+'">'+a[0].toUpperCase()+a.slice(1)+'</button>').join('')+
+ '<button data-action="disconnect">Disconnect</button><button data-action="revoke">Revoke browser trust</button>'+
+ '<button data-action="autostart">'+(capabilities?.autostart?'Disable':'Enable')+' login startup</button></div></div>':
+ '<div class="form"><p>Open the Kaggle Optimizer desktop shortcut to access local controls.</p>'+
+ '<div class="buttons">'+(localHost?'<button data-action="reconnect">Reconnect runtime</button>':'')+'<button data-action="snapshot">Public snapshot</button><button data-action="fixture">Explore fixture</button></div></div>')+'</section>';
 }
 function render() {
  $('#nav').innerHTML=views.map(([v,i])=>'<a href="#'+v.toLowerCase()+'" '+(view===v?'aria-current="page"':'')+'><span aria-hidden="true">'+i+'</span>'+v+'</a>').join('');
  $('#crumb').textContent=view;
  const state=connectionState(data);
- const display=error && state!=='fixture'?'disconnected':state;
- $('#status').className='pill '+display; $('#status').textContent=display==='live'?(source==='runtime'?'● Live runtime':'● Recent snapshot'): '● '+display[0].toUpperCase()+display.slice(1);
+ const display=localHost && source==='runtime' ? (connection==='connected'?'live':'disconnected') : error && state!=='fixture'?'disconnected':state;
+ $('#status').className='pill '+display; $('#status').textContent=localHost && connection!=='connected' ? connection[0].toUpperCase()+connection.slice(1) : display==='live'?(source==='runtime'?'● Connected':'● Recent snapshot'): '● '+display[0].toUpperCase()+display.slice(1);
  const pages={Overview:overview,Intelligence:()=>heading(view,'Observed competition signals and source refreshes.')+banner()+panel('Signal feed','Sanitized public observations',signals()),
  Agents:()=>heading(view,'Worker activity and provider routing.')+banner()+panel('Workers','Reported agent states',agentsTable())+panel('Configured routes','Dispatcher routing',table(['Role','Provider','Model','Effort'],(data?.routing??[]).map(r=>[esc(r.role),esc(r.provider),esc(r.model??'Withheld'),esc(r.effort??'Unknown')]))),
  Experiments:()=>heading(view,'Candidate outcomes and comparison with the incumbent.')+banner()+panel('Experiment registry','Sanitized evaluation results',expTable()),
  Resources:resources,Configuration:configuration};
  $('#main').innerHTML=pages[view]();
 }
-function schedule(){clearTimeout(timer); if(source!=='fixture') timer=setTimeout(()=>refresh(),config.pollSeconds*1000);}
+function schedule(){clearTimeout(timer); if(source!=='fixture' && !(localHost && connection==='disconnected')) timer=setTimeout(()=>refresh(),config.pollSeconds*1000);}
 async function request(url,opts={}) {
+ opts=await localConnection.prepare(url,opts);
  const res=await fetch(url,{...opts,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
  if(!res.ok) throw new Error('HTTP '+res.status);
  return res;
@@ -123,15 +148,22 @@ async function refresh() {
  const mode=source, base=endpoint, auth=token;
  try {
   const url=mode==='fixture'?'./data/fixture.json':mode==='runtime'?base+'/telemetry':'./data/telemetry.json';
-  const raw=await (await request(url,mode==='runtime'?{headers:{Authorization:'Bearer '+auth}}:{})).json();
+  const raw=await (await request(url,mode==='runtime'?{headers:{}}:{})).json();
   const next=raw===null && mode==='snapshot'?null:raw?.schema_version?decodeSnapshot(raw):validateTelemetry(raw);
   if(mode==='fixture' && next?.kind!=='fixture') throw new Error('Invalid fixture');
   if(mode==='snapshot' && next?.kind==='fixture') throw new Error('Fixture received from live source');
   if(mode===source && base===endpoint){data=next;error='';}
- } catch(e) {if(mode===source && base===endpoint){data=null;error='Telemetry unavailable or invalid. '+(mode==='runtime'?'Check the local runtime and CORS settings.':'Check the published snapshot.');}}
+ } catch(e) {if(mode===source && base===endpoint){if(mode==='runtime' && localHost) {
+   connection='reconnecting'; error='Runtime stopped or unreachable. Reconnecting…';
+   clearTimeout(reconnectTimer); reconnectTimer=setTimeout(connectLocal,5000);
+  } else {data=null;error='Telemetry unavailable or invalid. Check the published snapshot.';}}}
  finally {busy=false; if(mode!==source || base!==endpoint){refresh();} else {if(view!=='Configuration') render(); else updateStatus(); schedule();}}
 }
 function updateStatus() {
+ if(localHost) {
+  $('#status').className='pill '+(connection==='connected'?'live':'disconnected');
+  $('#status').textContent=connection==='connected'?'● Connected':connection[0].toUpperCase()+connection.slice(1);return;
+ }
  const state=error?'disconnected':connectionState(data);
  $('#status').className='pill '+state;$('#status').textContent='● '+(state==='live'?'Live snapshot':state[0].toUpperCase()+state.slice(1));
 }
@@ -152,6 +184,14 @@ document.addEventListener('click',async e=>{
  if(b.id==='refresh'){refresh();return;}
  const a=b.dataset.action;if(!a)return;
  try {
+ if(a==='reconnect') {connection='connecting';await connectLocal();return;}
+ if(['disconnect','revoke','autostart'].includes(a)) {
+  if(!localHost || !token) throw Error('Local connection required.');
+  if(a==='revoke' && !confirm('Revoke trust for this browser?')) return;
+  await request('/api/'+a,{method:'POST',body:JSON.stringify(a==='autostart'?{enabled:!capabilities.autostart}:{})});
+  if(a==='autostart') {capabilities=await (await request('/api/capabilities')).json();render();message('Login startup updated.');}
+  else {clearTimeout(timer);clearTimeout(reconnectTimer);connection='disconnected';token='';endpoint='';data=null;source='snapshot';error='';render();}
+ }
  if(a==='fixture') switchSource('fixture');
  if(a==='snapshot') switchSource('snapshot');
  if(a==='add-route'){
@@ -167,12 +207,12 @@ document.addEventListener('click',async e=>{
  }
  if(a.startsWith('runtime-')){
   if(!token || source!=='runtime') throw Error('Connect a local runtime first.');
-  await request(endpoint+'/'+a.slice(8),{method:'POST',headers:{Authorization:'Bearer '+token}});
+  await request(endpoint+'/'+a.slice(8),{method:'POST',headers:{}});
   await refresh();render();message('Runtime action accepted.');
  }
  if(a==='apply'){
   if(source!=='runtime'||!token) throw new Error('Connect a local runtime first.');
-  const c=readForm();await request(endpoint+'/config',{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(c)});
+  const c=readForm();await request(endpoint+'/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(c)});
   save(c);message('Runtime accepted configuration.');refresh();
  }
  } catch(err){message(err.message,true);}
@@ -181,14 +221,7 @@ document.addEventListener('submit',async e=>{
  e.preventDefault();
  try {
   if(e.target.id==='config-form'){save(readForm());message('Settings saved in this browser.');}
-  if(e.target.id==='connect-form'){
-   const f=new FormData(e.target), base=localEndpoint(f.get('endpoint')), secret=String(f.get('token')).trim();
-   if(!secret) throw new Error('Token required.');
-   const headers={Authorization:'Bearer '+secret};
-   const caps=await (await request(base+'/capabilities',{headers})).json();
-   const remoteConfig=validateConfig(await (await request(base+'/config',{headers})).json());
-   endpoint=base;token=secret;capabilities=caps;save(remoteConfig);switchSource('runtime');
-  }
+
  } catch(err){message(err.message,true);}
 });
 document.addEventListener('change',async e=>{
@@ -200,3 +233,4 @@ document.addEventListener('change',async e=>{
 });
 window.addEventListener('hashchange',()=>{view=views.find(([v])=>v.toLowerCase()===location.hash.slice(1))?.[0]??'Overview';render();});
 render();refresh();
+if(localHost) connectLocal();
