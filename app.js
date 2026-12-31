@@ -90,7 +90,10 @@ async function refresh(){
   if(rev!==generation){refresh();return;}
   if(view!=='configuration'&&view!=='experiments')render();
   else if(view==='experiments')render();
-  else renderStatus();
+  else {
+   renderStatus();const runtimeState=$('#runtime-state');
+   if(runtimeState && mode==='runtime' && !error)runtimeState.textContent='Runtime state · '+(data?.runtime?.state??'Not reported');
+  }
   schedule();
  }
 }
