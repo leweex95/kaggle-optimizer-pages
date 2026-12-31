@@ -1,4 +1,5 @@
 const paths={
+ operations:'<path d="M2 12h5l3-8 4 16 3-8h5"/>',
  overview:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M9 10h12"/>',
  intelligence:'<path d="M3 17l5-6 4 3 8-10M15 4h5v5"/>',
  agents:'<rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 3v4M8 13h.01M16 13h.01M9 17h6"/>',

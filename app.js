@@ -1,3 +1,4 @@
+import {createOperations} from './operations.js';
 import {isLocalDashboard,createLocalConnection} from './connection.js';
 import {decodeSnapshot} from './wire.js';
 import {validateTelemetry,connectionState,defaultConfig,validateConfig} from './telemetry.js';
@@ -6,7 +7,7 @@ import {esc,label,bindChart} from './ui.js';
 import * as views from './views.js';
 import {configuration,routeRow,readDraft,showErrors,providerAllowed} from './config-ui.js';
 const $=s=>document.querySelector(s);
-const local=isLocalDashboard(location), connectionClient=createLocalConnection(location);
+const local=isLocalDashboard(location), connectionClient=createLocalConnection(location), operations=createOperations();
 let connection=local?'connecting':'public', reconnectTimer;
 async function connectLocal(){
  if(!local||connection==='disconnected')return;
@@ -15,17 +16,17 @@ async function connectLocal(){
   capabilities=await (await request('/api/capabilities')).json();
   const c=validateConfig(await (await request('/api/config')).json());
   persist(c);endpoint='/api';token='cookie';connection='connected';
-  switchMode('runtime');
+  switchMode('runtime');operations.connect(true);
  }catch(e){
-  token='';endpoint='';capabilities=null;
+  token='';endpoint='';capabilities=null;operations.connect(false);
   connection=e.message==='Authorization required'?'authorization required':'reconnecting';
   error=connection==='reconnecting'?'Runtime stopped or unreachable. Reconnecting…':'Open the desktop shortcut to authorize this browser.';
   render();clearTimeout(reconnectTimer);
   if(connection==='reconnecting')reconnectTimer=setTimeout(connectLocal,5000);
  }
 }
-const names=['Overview','Intelligence','Agents','Experiments','Resources','Configuration','About'];
-const resolve=()=>names.find(n=>n.toLowerCase()===location.hash.slice(1))?.toLowerCase()??'overview';
+const names=['Overview','Intelligence','Live Operations','Agents','Experiments','Resources','Configuration','About'];
+const resolve=()=>names.find(n=>n.toLowerCase()===decodeURIComponent(location.hash.slice(1)).replace(/-/g,' '))?.toLowerCase()??'overview';
 let view=resolve(), mode='snapshot', data=null, error='', endpoint='',token='',capabilities=null;
 let applied=defaultConfig(), draft=structuredClone(applied), dirty=false, generation=0, inFlight=false, timer, filter='all',sort='recent';
 try{const saved=localStorage.getItem('ko-config-v1');if(saved)applied=validateConfig(JSON.parse(saved));}catch{}
@@ -49,12 +50,14 @@ function renderStatus(){
  $('#status').textContent=text;
 }
 function render(){
- $('#nav').innerHTML=names.slice(0,6).map(n=>'<a href="#'+n.toLowerCase()+'" '+(view===n.toLowerCase()?'aria-current="page"':'')+'>'+icon(n.toLowerCase())+'<span>'+n+'</span></a>').join('');
+ $('#nav').innerHTML=names.slice(0,-1).map(n=>'<a href="#'+n.toLowerCase().replace(/ /g,'-')+'" '+(view===n.toLowerCase()?'aria-current="page"':'')+'>'+icon(n==='Live Operations'?'operations':n.toLowerCase())+'<span>'+n+'</span>'+(n==='Live Operations'?'<small id="op-nav-count"></small>':'')+'</a>').join('');
  $('#about-link').toggleAttribute('aria-current',view==='about');
  if(view==='about')$('#about-link').setAttribute('aria-current','page');
  $('#crumb').textContent=label(view);renderStatus();
  const s=state(), pages={overview:()=>views.overview(s),intelligence:()=>views.intelligence(s),agents:()=>views.agents(s),
  experiments:()=>views.experiments(s,filter,sort),resources:()=>views.resources(s),configuration:()=>configuration(s),about:()=>views.about()};
+ if(view==='live operations'){if(!document.querySelector('#operations'))operations.mount();return;}
+ operations.unmount();
  $('#main').innerHTML=pages[view]();
  if(view==='overview')bindChart(data?.leaderboard);
 }
@@ -99,7 +102,7 @@ async function refresh(){
 }
 function switchMode(m){
  generation++;mode=m;data=null;error='';
- if(m!=='runtime'){endpoint='';token='';capabilities=null;}
+ if(m!=='runtime'){endpoint='';token='';capabilities=null;operations.connect(false);}
  render();refresh();
 }
 function persist(c){applied=validateConfig(c);draft=structuredClone(c);dirty=false;try{localStorage.setItem('ko-config-v1',JSON.stringify(c));}catch{}}
@@ -142,6 +145,8 @@ document.addEventListener('click',async e=>{
   if(a.startsWith('runtime-')){
    if(mode!=='runtime'||!token)throw Error('Connect a local runtime first.');
    await request(endpoint+'/'+a.slice(8),{method:'POST',headers:headers()});
+   await operations.refresh();
+   if(['runtime-start','runtime-resume'].includes(a)){location.hash='live-operations';}
    await refresh();remember();render();announce('Runtime action accepted.');return;
   }
  }catch(err){announce(err.message,true);}
@@ -179,3 +184,5 @@ document.addEventListener('change',async e=>{
 window.addEventListener('hashchange',()=>{remember();view=resolve();render();$('#main').focus({preventScroll:true});});
 render();refresh();
 if(local)connectLocal();
+
+setInterval(()=>{const n=$('#op-nav-count');if(n)n.textContent=local&&connection==='connected'?String(operations.activeCount()):'';},1000);

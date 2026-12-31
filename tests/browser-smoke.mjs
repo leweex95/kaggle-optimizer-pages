@@ -37,6 +37,23 @@ try{
   assert.deepEqual(errors,[]);
   await page.close();
  }
+ const ops=await browser.newPage({viewport:{width:1440,height:1000}});
+ await ops.goto(base+'/#live-operations');
+ await ops.getByRole('button',{name:'Explore synthetic demo'}).click();
+ await ops.getByText('Synthetic demonstration',{exact:false}).first().waitFor();
+ assert.equal(await ops.locator('.worker-card').count(),4);
+ await ops.locator('.worker-card').first().getByRole('button',{name:'Inspect'}).click();
+ await ops.getByRole('dialog').getByText('Application prompt',{exact:true}).waitFor();
+ await ops.getByRole('button',{name:'Close',exact:true}).click();
+ await ops.locator('[data-edge]').first().click();
+ await ops.getByRole('dialog').getByText('Dependency',{exact:true}).waitFor();
+ await ops.getByRole('button',{name:'Close',exact:true}).click();
+ await ops.locator('.op-search').first().fill('Synthetic');
+ await ops.locator('.worker-card').first().getByRole('button',{name:'Pause follow'}).click();
+ await ops.getByText('Synthetic step 1 for fixture-1',{exact:true}).waitFor();
+ await ops.evaluate(()=>window.scrollTo(0,0));
+ if(out)await ops.screenshot({path:join(out,'after-desktop-live-operations.jpg'),type:'jpeg',quality:90,fullPage:true});
+ await ops.close();
  const page=await browser.newPage({viewport:{width:1280,height:900}});
  await page.goto(base+'/#configuration');
  await page.getByLabel('Concurrent workers').fill('0');
@@ -60,6 +77,7 @@ try{
   if(req.method()!=='GET')assert.equal(req.headers()['x-csrf-token'],'test-csrf');
   let body={ok:true};
   if(path==='/api/capabilities')body={mode:'dispatch',autostart:false,providers:{codex_exec:true,codex_api:false,chatgpt:false,textgenhub:false}};
+  if(path==='/api/operations')body={session:null,state:fixture.runtime.state,concurrency:cfg.concurrency};
   if(path==='/api/config'&&req.method()==='GET')body=cfg;
   if(path==='/api/config'&&req.method()==='PUT')cfg=req.postDataJSON();
   if(path==='/api/telemetry'){if(fail)return route.fulfill({status:503});body=fixture;}
@@ -85,6 +103,7 @@ try{
   await localPage.locator('#feedback').getByText('Runtime action accepted.').waitFor();
  }
  assert.deepEqual(actions,['/api/start','/api/pause','/api/resume']);
+ await localPage.getByRole('navigation',{name:'Workspace views'}).getByRole('link',{name:'Configuration',exact:true}).click();
  await localPage.getByRole('button',{name:'Revoke trust'}).click();
  await localPage.getByText('Public read-only').count();
  await localPage.getByRole('button',{name:'Reconnect'}).click();
