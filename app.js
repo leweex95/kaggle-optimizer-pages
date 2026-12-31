@@ -1,202 +1,146 @@
 import {decodeSnapshot} from './wire.js';
-import {validateTelemetry, connectionState, defaultConfig, validateConfig, localEndpoint} from './telemetry.js';
-const $ = s => document.querySelector(s);
-const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const views = [['Overview','◫'],['Intelligence','⌁'],['Agents','♙'],['Experiments','▤'],['Resources','▥'],['Configuration','⚙']];
-let data=null, source='snapshot', endpoint='', token='', error='', timer, busy=false;
-let config=defaultConfig(), capabilities=null;
-try { const stored=localStorage.getItem('ko-config-v1'); if(stored) config=validateConfig(JSON.parse(stored)); } catch {}
-let view=views.find(([v])=>v.toLowerCase()===location.hash.slice(1))?.[0] ?? 'Overview';
-const fmt = n => n == null ? '—' : Number(n).toLocaleString(undefined,{maximumFractionDigits:4});
-const when = t => t ? new Date(t).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : '—';
-const badge = (s) => '<span class="tag '+(['running','accepted','healthy','live','complete'].includes(s)?'good':['failed','rejected','offline'].includes(s)?'bad':['queued','degraded','stale','fixture'].includes(s)?'warn':'neutral')+'">'+esc(s)+'</span>';
-const empty = (msg='No telemetry available.') => '<div class="empty">'+esc(msg)+'</div>';
-const panel = (title,sub,body,extra='') => '<section class="panel '+extra+'"><div class="panel-head"><div><h2>'+esc(title)+'</h2><p>'+esc(sub)+'</p></div></div>'+body+'</section>';
-const heading = (title,sub) => '<div class="page-head"><div class="eyebrow"><span class="eyeline"></span> CONTROL CENTER</div><h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p></div>';
-const metric = (label,value,detail,icon) => '<div class="metric"><div class="metric-top"><span>'+esc(label)+'</span><i>'+icon+'</i></div><strong>'+esc(value)+'</strong><small>'+esc(detail)+'</small></div>';
-function table(headers, rows) {
- return rows.length ? '<div class="table-wrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>' : empty();
+import {validateTelemetry,connectionState,defaultConfig,validateConfig,localEndpoint} from './telemetry.js';
+import {icon} from './icons.js';
+import {esc,label,bindChart} from './ui.js';
+import * as views from './views.js';
+import {configuration,routeRow,readDraft,showErrors,providerAllowed} from './config-ui.js';
+const $=s=>document.querySelector(s);
+const names=['Overview','Intelligence','Agents','Experiments','Resources','Configuration','About'];
+const resolve=()=>names.find(n=>n.toLowerCase()===location.hash.slice(1))?.toLowerCase()??'overview';
+let view=resolve(), mode='snapshot', data=null, error='', endpoint='',token='',capabilities=null;
+let applied=defaultConfig(), draft=structuredClone(applied), dirty=false, generation=0, inFlight=false, timer, filter='all',sort='recent';
+try{const saved=localStorage.getItem('ko-config-v1');if(saved)applied=validateConfig(JSON.parse(saved));}catch{}
+draft=structuredClone(applied);
+const freshness=()=>connectionState(data);
+const state=()=>({mode,data,error,freshness:freshness(),draft,capabilities});
+const announce=(s,bad=false)=>{
+ const n=$('#announcer');n.textContent=s;
+ let f=$('#feedback');if(!f){f=document.createElement('div');f.id='feedback';f.setAttribute('role','status');$('#main').prepend(f);}
+ f.className='notice '+(bad?'warning':'');f.textContent=s;
+};
+function renderStatus(){
+ const fresh=freshness();
+ let text=mode==='demo'?'Synthetic demo':error||fresh==='disconnected'?'Disconnected':mode==='runtime'?(fresh==='stale'?'Runtime · stale':'Live runtime'):data?(fresh==='stale'?'Stale snapshot':'Published snapshot'):'Disconnected';
+ $('#status').className='status '+(mode==='demo'?'demo':error||!data||fresh==='disconnected'?'off':fresh==='stale'?'stale':mode==='runtime'?'live':'snapshot');
+ $('#status').textContent=text;
 }
-function chart(points) {
- if(!points.length) return empty('No leaderboard observations.');
- const p=[...points].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).slice(-100);
- const vals=p.map(x=>x.score), min=Math.min(...vals), max=Math.max(...vals), pad=(max-min)*.15 || .01, lo=min-pad, hi=max+pad;
- const x=i=>58+(p.length===1?.5:i/(p.length-1))*590, y=v=>190-(v-lo)/(hi-lo)*160;
- const line=p.map((v,i)=>x(i)+','+y(v.score)).join(' ');
- const grid=Array.from({length:5},(_,i)=>{let yy=30+i*40;return '<line x1="58" x2="648" y1="'+yy+'" y2="'+yy+'" stroke="#2b3447" stroke-dasharray="3 5"/><text x="48" y="'+(yy+4)+'" text-anchor="end">'+(hi-(hi-lo)*i/4).toFixed(3)+'</text>';}).join('');
- return '<div class="chart"><svg viewBox="0 0 680 226" role="img" aria-label="Leaderboard score over time"><defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#6c7dff" stop-opacity=".3"/><stop offset="1" stop-color="#6c7dff" stop-opacity="0"/></linearGradient></defs>'+grid+
- (p.length>1?'<polygon points="'+x(0)+',190 '+line+' '+x(p.length-1)+',190" fill="url(#fade)"/>':'')+
- '<polyline points="'+line+'" fill="none" stroke="#8290ff" stroke-width="3" stroke-linejoin="round"/>'+
- p.map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v.score)+'" r="3.5" fill="#a2adff"><title>'+esc(when(v.at)+' · '+fmt(v.score))+'</title></circle>').join('')+
- '<text x="58" y="215">'+esc(new Date(p[0].at).toLocaleDateString())+'</text><text x="648" y="215" text-anchor="end">'+esc(new Date(p.at(-1).at).toLocaleDateString())+'</text></svg><div class="legend"><span></span> Leaderboard score</div></div>';
-}
-function budgetBar() {
- if(!data) return empty();
- const b=data.budget;
- if(!b) return '<div class="budget"><p>Launches observed · '+esc(fmt(data.usage?.reduce((n,u)=>n+(u.launches??0),0)))+'</p><p>Launch limit · '+esc(fmt(data.resources.maxLaunches))+'</p><p>Run time limit · '+esc(fmt(data.resources.runBudgetMinutes))+' min</p><small>Provider cost is unmeasured.</small></div>';
- const pct=b.limit ? b.spent/b.limit*100 : 0;
- return '<div class="budget"><div class="budget-amount"><strong>'+esc(fmt(b.spent))+' '+esc(b.currency)+'</strong><span> / '+esc(fmt(b.limit))+'</span></div><div class="track"><div style="width:'+Math.min(100,pct)+'%"></div></div><small>'+(b.limit?fmt(pct)+'% of budget used':'No budget allocated')+'</small></div>';
-}
-function agentsTable() {
- return table(['Agent','Role','State','Provider / model','Effort'],(data?.agents??[]).map(a=>[esc(a.id),esc(a.role),badge(a.state),esc(a.provider+' / '+a.model),esc(a.effort)]));
-}
-function expTable() {
- return table(['Experiment','Method','Outcome','Score','Delta'],(data?.experiments??[]).map(e=>[esc(e.id),esc(e.method),badge(e.state),esc(fmt(e.score)),esc(e.delta==null?'—':(e.delta>0?'+':'')+fmt(e.delta))]));
-}
-function signals() {
- if(data?.coverage) return table(['Source','Observed records','Acquisition status','Last refresh'],
-   [['Notebooks',data.coverage.notebooks],['Discussions',data.coverage.discussions]].map(([k,n])=>[esc(k),esc(fmt(n)),badge(data.coverage.status),esc(when(data.coverage.observed_at_utc))]));
- return table(['Signal','Category','Observed'],(data?.intelligence??[]).map(s=>[esc(s.title),badge(s.category),esc(when(s.observedAt))]));
-}
-function banner() {
- if(source==='fixture') return '<div class="notice warn-notice">Fixture mode · All displayed values are synthetic examples.</div>';
- if(error) return '<div class="notice error-notice">'+esc(error)+'</div>';
- if(!data) return '<div class="notice">No published telemetry yet. <button data-action="fixture">Explore fixture</button> <button data-go="Configuration">Configure connection</button></div>';
- if(connectionState(data)==='stale') return '<div class="notice warn-notice">Snapshot is stale. Last generated '+esc(when(data.generatedAt))+'.</div>';
- return '';
-}
-function overview() {
- const d=data, r=d?.resources;
- return heading('Overview','Competition performance and optimizer activity at a glance.')+banner()+
- '<div class="metrics">'+metric('Incumbent score',fmt(d?.incumbent.score),d?.incumbent.name??'No incumbent','↗')+
- metric('Leaderboard rank',d?.incumbent.rank==null?'—':'#'+fmt(d.incumbent.rank),'Incumbent position','◈')+
- metric('Active workers',r? r.activeWorkers+' / '+(r.maxWorkers||'—'):'—','Worker capacity','▥')+
- metric('System health',d?.health.state??'—',d?.health.message??'Awaiting telemetry','◉')+'</div>'+
- '<div class="grid">'+panel('Leaderboard evolution',d?.competition??'Competition score history',d?chart(d.leaderboard):empty('Connect a telemetry source to see score history.'),'wide')+
- panel('Budget usage','Reported spend and limit',budgetBar())+'</div>'+
- panel('Recent experiments','Latest evaluated candidates',expTable())+
- '<div class="grid">'+panel('Agent activity','Current worker states',agentsTable(),'wide')+panel('Intelligence','Latest observed signals',signals())+'</div>';
-}
-function resources() {
- const r=data?.resources;
- return heading('Resources','Capacity, consumption and spending limits.')+banner()+
- '<div class="metrics">'+metric('Active workers',r? r.activeWorkers+' / '+(r.maxWorkers||'—'):'—','Reported concurrency','▥')+
- metric('CPU cores',fmt(r?.cpuCores),'Reported capacity','◉')+
- metric('GPUs',fmt(r?.gpuCount),'Reported capacity','▤')+'</div>'+
- '<div class="grid">'+panel('Budget usage','Reported spend and limit',budgetBar())+panel('System health','Runtime status',data?'<div class="budget">'+badge(data.health.state)+'<p>'+esc(data.health.message)+'</p></div>':empty())+'</div>';
-}
-const select = (name,values,current) => '<select name="'+name+'">'+values.map(v=>'<option '+(v===current?'selected':'')+' value="'+esc(v)+'">'+esc(v)+'</option>').join('')+'</select>';
-function routeRow(r) {
- const providers=['codex_exec','codex_api','chatgpt','textgenhub'];
- const options=providers.map(p=>{
-   const disabled=['chatgpt','textgenhub'].includes(p)||(p==='codex_api'&&!capabilities?.providers?.codex_api);
-   return '<option '+(p===r.provider?'selected':'')+(disabled?' disabled':'')+' value="'+p+'">'+p+(disabled?' (unavailable)':'')+'</option>';
- }).join('');
- return '<div class="route-row"><label>Role'+select('role',['routine','research','audit'],r.role)+'</label><label>Provider<select name="provider">'+options+'</select></label><label>Model<input name="model" maxlength="128" required value="'+esc(r.model)+'"></label><label>Effort'+select('effort',['low','medium','high','xhigh','max','ultra'],r.effort)+'</label><button type="button" data-action="remove-route">Remove</button></div>';
-}
-function configuration() {
- return heading('Configuration','Configure the local coordinator and its provider routes.')+
- '<section class="panel"><div class="panel-head"><div><h2>Runtime configuration</h2><p>Pause and drain workers before applying settings. Routes apply to dispatch mode. Worker seconds and remote slots apply to continuous mode.</p></div></div>'+
- '<form id="config-form" class="form"><div class="fields">'+
- [['concurrency','Concurrency',config.concurrency,1,64],['poll','Poll seconds',config.pollSeconds,5,30],
- ['launches','Experiment / launch limit',config.maxLaunches,1,100000],['seconds','Worker seconds (continuous)',config.workerSeconds,1,1000000000],
- ['remote','Remote slots (continuous)',config.remoteSlots,1,64]].map(([n,l,v,min,max])=>'<label>'+l+'<input name="'+n+'" type="number" min="'+min+'" max="'+max+'" required value="'+v+'"></label>').join('')+
- '</div><h3>Provider routing</h3><div id="routes">'+config.routes.map(routeRow).join('')+'</div>'+
- '<div class="buttons"><button type="button" data-action="add-route">Add route</button><button class="primary" type="submit">Save settings</button><button type="button" data-action="export">Export JSON</button><label class="file-button">Import JSON<input id="import" type="file" accept=".json,application/json"></label><button type="button" data-action="apply">Apply to runtime</button></div></form></section>'+
- '<section class="panel"><div class="panel-head"><div><h2>Local runtime</h2><p>Connection '+(token?'configured':'disconnected')+'. Token stays in page memory.</p></div></div>'+
- '<form class="form" id="connect-form"><div class="fields"><label>Loopback runtime URL<input name="endpoint" type="url" placeholder="http://127.0.0.1:8765" value="'+esc(endpoint)+'" required></label><label>Bearer token<input name="token" type="password" autocomplete="off" required></label></div>'+
- '<div class="buttons"><button class="primary" type="submit">Connect runtime</button><button type="button" data-action="snapshot">Use public snapshot</button><button type="button" data-action="fixture">Load fixture</button></div></form>'+
- (token?'<div class="form"><p>Runtime: '+esc(data?.runtime?.state??'connecting')+' · '+esc(capabilities?.mode??'unknown')+'</p><div class="buttons">'+
- ['start','pause','resume'].map(a=>'<button data-action="runtime-'+a+'">'+a[0].toUpperCase()+a.slice(1)+'</button>').join('')+'</div></div>':'')+'</section>';
-}
-function render() {
- $('#nav').innerHTML=views.map(([v,i])=>'<a href="#'+v.toLowerCase()+'" '+(view===v?'aria-current="page"':'')+'><span aria-hidden="true">'+i+'</span>'+v+'</a>').join('');
- $('#crumb').textContent=view;
- const state=connectionState(data);
- const display=error && state!=='fixture'?'disconnected':state;
- $('#status').className='pill '+display; $('#status').textContent=display==='live'?(source==='runtime'?'● Live runtime':'● Recent snapshot'): '● '+display[0].toUpperCase()+display.slice(1);
- const pages={Overview:overview,Intelligence:()=>heading(view,'Observed competition signals and source refreshes.')+banner()+panel('Signal feed','Sanitized public observations',signals()),
- Agents:()=>heading(view,'Worker activity and provider routing.')+banner()+panel('Workers','Reported agent states',agentsTable())+panel('Configured routes','Dispatcher routing',table(['Role','Provider','Model','Effort'],(data?.routing??[]).map(r=>[esc(r.role),esc(r.provider),esc(r.model??'Withheld'),esc(r.effort??'Unknown')]))),
- Experiments:()=>heading(view,'Candidate outcomes and comparison with the incumbent.')+banner()+panel('Experiment registry','Sanitized evaluation results',expTable()),
- Resources:resources,Configuration:configuration};
+function render(){
+ $('#nav').innerHTML=names.slice(0,6).map(n=>'<a href="#'+n.toLowerCase()+'" '+(view===n.toLowerCase()?'aria-current="page"':'')+'>'+icon(n.toLowerCase())+'<span>'+n+'</span></a>').join('');
+ $('#about-link').toggleAttribute('aria-current',view==='about');
+ if(view==='about')$('#about-link').setAttribute('aria-current','page');
+ $('#crumb').textContent=label(view);renderStatus();
+ const s=state(), pages={overview:()=>views.overview(s),intelligence:()=>views.intelligence(s),agents:()=>views.agents(s),
+ experiments:()=>views.experiments(s,filter,sort),resources:()=>views.resources(s),configuration:()=>configuration(s),about:()=>views.about()};
  $('#main').innerHTML=pages[view]();
+ if(view==='overview')bindChart(data?.leaderboard);
 }
-function schedule(){clearTimeout(timer); if(source!=='fixture') timer=setTimeout(()=>refresh(),config.pollSeconds*1000);}
-async function request(url,opts={}) {
+function schedule(){clearTimeout(timer);if(mode!=='demo')timer=setTimeout(()=>refresh(),mode==='runtime'?60000:120000);}
+async function request(url,opts={}){
  const res=await fetch(url,{...opts,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
- if(!res.ok) throw new Error('HTTP '+res.status);
+ if(!res.ok){
+  if(res.status===409)throw Error('Pause and wait for workers to drain before applying settings.');
+  if(res.status===401||res.status===403)throw Error('Authentication failed. Reconnect with the current session token.');
+  throw Error('Request failed (HTTP '+res.status+').');
+ }
  return res;
 }
-async function refresh() {
- if(busy) return;
- busy=true;
- const mode=source, base=endpoint, auth=token;
- try {
-  const url=mode==='fixture'?'./data/fixture.json':mode==='runtime'?base+'/telemetry':'./data/telemetry.json';
-  const raw=await (await request(url,mode==='runtime'?{headers:{Authorization:'Bearer '+auth}}:{})).json();
-  const next=raw===null && mode==='snapshot'?null:raw?.schema_version?decodeSnapshot(raw):validateTelemetry(raw);
-  if(mode==='fixture' && next?.kind!=='fixture') throw new Error('Invalid fixture');
-  if(mode==='snapshot' && next?.kind==='fixture') throw new Error('Fixture received from live source');
-  if(mode===source && base===endpoint){data=next;error='';}
- } catch(e) {if(mode===source && base===endpoint){data=null;error='Telemetry unavailable or invalid. '+(mode==='runtime'?'Check the local runtime and CORS settings.':'Check the published snapshot.');}}
- finally {busy=false; if(mode!==source || base!==endpoint){refresh();} else {if(view!=='Configuration') render(); else updateStatus(); schedule();}}
+async function refresh(){
+ if(inFlight)return;
+ const rev=generation, m=mode, base=endpoint, auth=token;
+ inFlight=true;$('#refresh').disabled=true;
+ try{
+  const url=m==='demo'?'./data/fixture.json':m==='runtime'?base+'/telemetry':'./data/telemetry.json';
+  const raw=await (await request(url,m==='runtime'?{headers:{Authorization:'Bearer '+auth}}:{})).json();
+  const next=raw===null&&m==='snapshot'?null:raw?.schema_version?decodeSnapshot(raw):validateTelemetry(raw);
+  if(m==='demo'&&next?.kind!=='fixture'||m!=='demo'&&next?.kind==='fixture')throw Error('Unexpected telemetry source.');
+  if(rev===generation){data=next;error='';}
+ }catch(e){if(rev===generation)error=m==='runtime'?'Check the runtime, session token and CORS settings.':'Check the published telemetry and try again.';}
+ finally{
+  inFlight=false;$('#refresh').disabled=false;
+  if(rev!==generation){refresh();return;}
+  if(view!=='configuration'&&view!=='experiments')render();
+  else if(view==='experiments')render();
+  else renderStatus();
+  schedule();
+ }
 }
-function updateStatus() {
- const state=error?'disconnected':connectionState(data);
- $('#status').className='pill '+state;$('#status').textContent='● '+(state==='live'?'Live snapshot':state[0].toUpperCase()+state.slice(1));
+function switchMode(m){
+ generation++;mode=m;data=null;error='';
+ if(m!=='runtime'){endpoint='';token='';capabilities=null;}
+ render();refresh();
 }
-function switchSource(mode) {source=mode;data=null;error='';if(mode!=='runtime'){endpoint='';token='';capabilities=null;} render(); refresh();}
-function readForm() {
- const f=new FormData($('#config-form'));
- const routes=[...document.querySelectorAll('.route-row')].map(row=>Object.fromEntries([...row.querySelectorAll('input,select')].map(i=>[i.name,i.value.trim()])));
- return validateConfig({schemaVersion:'1.0.0',concurrency:Number(f.get('concurrency')),pollSeconds:Number(f.get('poll')),maxLaunches:Number(f.get('launches')),workerSeconds:Number(f.get('seconds')),remoteSlots:Number(f.get('remote')),routes});
+function persist(c){applied=validateConfig(c);draft=structuredClone(c);dirty=false;try{localStorage.setItem('ko-config-v1',JSON.stringify(c));}catch{}}
+function remember(){
+ const form=$('#config-form');if(!form)return;
+ const {c}=readDraft(form);draft=c;
 }
-function save(c) {config=validateConfig(c);try{localStorage.setItem('ko-config-v1',JSON.stringify(config));}catch{} schedule();}
-function message(s,bad=false) {
- let n=$('#feedback'); if(!n){n=document.createElement('div');n.id='feedback';n.setAttribute('role','status');$('#main').prepend(n);}
- n.className='notice '+(bad?'error-notice':'');n.textContent=s;
-}
+function headers(){return {Authorization:'Bearer '+token};}
+$('#refresh').innerHTML=icon('refresh');
 document.addEventListener('click',async e=>{
- const b=e.target.closest('button');if(!b)return;
- if(b.dataset.go){location.hash=b.dataset.go.toLowerCase();return;}
- if(b.id==='refresh'){refresh();return;}
- const a=b.dataset.action;if(!a)return;
- try {
- if(a==='fixture') switchSource('fixture');
- if(a==='snapshot') switchSource('snapshot');
- if(a==='add-route'){
-  const used=[...document.querySelectorAll('.route-row select[name="role"]')].map(x=>x.value);
-  const role=['routine','research','audit'].find(x=>!used.includes(x));
-  if(!role) throw new Error('All roles already configured.');
-  $('#routes').insertAdjacentHTML('beforeend',routeRow({role,provider:'codex_exec',model:'configured-model',effort:'medium'}));
- }
- if(a==='remove-route'){if(document.querySelectorAll('.route-row').length<=1) throw new Error('At least one route is required.');b.closest('.route-row').remove();}
- if(a==='export'){
-  const c=readForm(), url=URL.createObjectURL(new Blob([JSON.stringify(c,null,2)],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download='optimizer-config.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
- }
- if(a.startsWith('runtime-')){
-  if(!token || source!=='runtime') throw Error('Connect a local runtime first.');
-  await request(endpoint+'/'+a.slice(8),{method:'POST',headers:{Authorization:'Bearer '+token}});
-  await refresh();render();message('Runtime action accepted.');
- }
- if(a==='apply'){
-  if(source!=='runtime'||!token) throw new Error('Connect a local runtime first.');
-  const c=readForm();await request(endpoint+'/config',{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(c)});
-  save(c);message('Runtime accepted configuration.');refresh();
- }
- } catch(err){message(err.message,true);}
+ const b=e.target.closest('[data-action],#refresh');if(!b)return;
+ const a=b.dataset.action??'refresh';
+ try{
+  if(a==='refresh'){await refresh();return;}
+  if(a==='demo'){switchMode('demo');return;}
+  if(a==='snapshot'){switchMode('snapshot');return;}
+  if(a==='add-route'){
+   remember();const role=['routine','research','audit'].find(r=>!draft.routes.some(x=>x.role===r));
+   if(!role)throw Error('All roles are already configured.');
+   draft.routes.push({role,provider:'codex_exec',model:'',effort:'medium'});dirty=true;render();return;
+  }
+  if(a==='remove-route'){
+   if(document.querySelectorAll('.route-row').length<=1)throw Error('At least one route is required.');
+   b.closest('.route-row').remove();remember();dirty=true;return;
+  }
+  if(a==='export'){
+   const {c,errors}=readDraft($('#config-form'));showErrors(errors);if(errors.length)return;
+   validateConfig(c);const url=URL.createObjectURL(new Blob([JSON.stringify(c,null,2)],{type:'application/json'}));
+   const link=document.createElement('a');link.href=url;link.download='optimizer-config.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+  }
+  if(a.startsWith('runtime-')){
+   if(mode!=='runtime'||!token)throw Error('Connect a local runtime first.');
+   await request(endpoint+'/'+a.slice(8),{method:'POST',headers:headers()});
+   await refresh();remember();render();announce('Runtime action accepted.');return;
+  }
+ }catch(err){announce(err.message,true);}
 });
 document.addEventListener('submit',async e=>{
  e.preventDefault();
- try {
-  if(e.target.id==='config-form'){save(readForm());message('Settings saved in this browser.');}
+ try{
   if(e.target.id==='connect-form'){
-   const f=new FormData(e.target), base=localEndpoint(f.get('endpoint')), secret=String(f.get('token')).trim();
-   if(!secret) throw new Error('Token required.');
-   const headers={Authorization:'Bearer '+secret};
-   const caps=await (await request(base+'/capabilities',{headers})).json();
-   const remoteConfig=validateConfig(await (await request(base+'/config',{headers})).json());
-   endpoint=base;token=secret;capabilities=caps;save(remoteConfig);switchSource('runtime');
+   const f=new FormData(e.target),base=localEndpoint(f.get('endpoint')),secret=String(f.get('token')).trim();
+   if(!secret)throw Error('Enter the session token.');
+   const h={Authorization:'Bearer '+secret};
+   const caps=await (await request(base+'/capabilities',{headers:h})).json();
+   const c=validateConfig(await (await request(base+'/config',{headers:h})).json());
+   endpoint=base;token=secret;capabilities=caps;persist(c);switchMode('runtime');return;
   }
- } catch(err){message(err.message,true);}
+  if(e.target.id==='config-form'){
+   const {c,errors}=readDraft(e.target);
+   for(const r of c.routes)if(!providerAllowed(r.provider,capabilities))errors.push(['provider','Select an available provider.']);
+   showErrors(errors);if(errors.length)return;
+   validateConfig(c);
+   if(mode==='runtime'&&!error){
+    if(!['paused','complete','failed'].includes(data?.runtime?.state))throw Error('Pause and wait for workers to drain before applying settings.');
+    await request(endpoint+'/config',{method:'PUT',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify(c)});
+    persist(c);render();announce('Configuration applied to runtime.');await refresh();
+   }else{persist(c);render();announce('Draft saved in this browser.');}
+  }
+ }catch(err){announce(err.message,true);}
+});
+document.addEventListener('input',e=>{
+ if(e.target.closest('#config-form')){dirty=true;const el=$('#draft-status');if(el)el.textContent='Unsaved changes';}
 });
 document.addEventListener('change',async e=>{
- if(e.target.id!=='import'||!e.target.files[0])return;
- try {
-  const file=e.target.files[0];if(file.size>65536)throw new Error('Configuration file too large.');
-  save(validateConfig(JSON.parse(await file.text())));render();message('Configuration imported and saved.');
- }catch(err){message(err.message,true);}
+ if(e.target.id==='exp-filter'||e.target.id==='exp-sort'){
+  filter=$('#exp-filter').value;sort=$('#exp-sort').value;const id=e.target.id;render();$('#'+id)?.focus();return;
+ }
+ if(e.target.id==='import'&&e.target.files[0]){
+  try{
+   const file=e.target.files[0];if(file.size>65536)throw Error('Configuration file too large.');
+   const c=validateConfig(JSON.parse(await file.text()));draft=structuredClone(c);dirty=true;render();announce('Configuration imported into draft.');
+  }catch(err){announce(err.message,true);}
+ }
 });
-window.addEventListener('hashchange',()=>{view=views.find(([v])=>v.toLowerCase()===location.hash.slice(1))?.[0]??'Overview';render();});
+window.addEventListener('hashchange',()=>{remember();view=resolve();render();$('#main').focus({preventScroll:true});});
 render();refresh();
