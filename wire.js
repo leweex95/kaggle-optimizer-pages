@@ -27,19 +27,29 @@ export function decodeSnapshot(s) {
     (s.intelligence_coverage && (!fields(s.intelligence_coverage,'notebooks discussions status observed_at_utc') ||
       !number(s.intelligence_coverage.notebooks)||!number(s.intelligence_coverage.discussions))) ||
     (s.runtime && !fields(s.runtime,'state mode last_exit'))) throw Error('Invalid backend fields');
-  const score=e=>e?.metrics?.find(m=>m.value!=null)?.value ?? null;
+  const score=e=>e?.metrics?.length===1 ? e.metrics[0].value ?? null : null;
   const state=v=>({succeeded:'complete',running:'running',queued:'queued',leased:'running',failed:'failed',cancelled:'failed'}[v]??'idle');
   const coverage=s.intelligence_coverage;
+  const experiment=e=>({id:String(e.id),method:e.metrics.length===1 ? e.metrics[0].name : 'Registry experiment',
+    state:e.promotion_status==='promoted'?'accepted':e.promotion_status==='rejected'?'rejected':state(e.status),
+    score:score(e),delta:null,updatedAt:e.updated_at_utc,metrics:e.metrics,
+    validity:e.scientific_validity, promotion:e.promotion_status, compliance:e.execution_compliance});
+  const top=s.leaderboard.top_scores;
+  if(!top.every(t=>fields(t,'rank score') && number(t.rank) && number(t.score))) throw Error('Invalid leaderboard entries');
   return {schemaVersion:'1.0.0',kind:s.mode==='fixture'?'fixture':'snapshot',generatedAt:s.exported_at_utc,
     competition:s.competition,sourceMode:s.mode,runtime:s.runtime??null,coverage,usage:s.provider_usage,
-    routing:s.routing,healthDetails:s.health,
+    routing:s.routing,healthDetails:s.health,competitionStatus:s.competition_status,
+    leaderboardObservedAt:s.leaderboard.observed_at_utc, leaderboardAge:s.leaderboard.age_seconds,
+    leaderboardTop:top,
     leaderboard:s.leaderboard.history.filter(h=>h.top_score!=null).map(h=>({at:h.observed_at_utc,score:h.top_score})),
-    incumbent:{name:s.incumbent?'Experiment '+s.incumbent.id:'No verified incumbent',score:score(s.incumbent),rank:null},
-    agents:s.agents.map(a=>({id:a.id,role:a.role??'Unknown',state:state(a.status),provider:a.provider??'Unknown',model:a.model??'Unknown',effort:a.effort??'Unknown',updatedAt:a.finished_at_utc??a.started_at_utc})),
-    experiments:s.experiments.map(e=>({id:String(e.id),method:e.metrics[0]?.name??'Registry experiment',state:e.promotion_status==='promoted'?'accepted':e.promotion_status==='rejected'?'rejected':state(e.status),score:score(e),delta:null,updatedAt:e.updated_at_utc})),
+    incumbent:{name:s.incumbent?'Experiment '+s.incumbent.id:'No verified incumbent',score:score(s.incumbent),
+      rank:null,metrics:s.incumbent?.metrics??[],validity:s.incumbent?.scientific_validity,promotion:s.incumbent?.promotion_status},
+    agents:s.agents.map(a=>({id:a.id,role:a.role??'Unknown',state:state(a.status),provider:a.provider??'Unknown',model:a.model??'Unknown',effort:a.effort??'Unknown',updatedAt:a.finished_at_utc??a.started_at_utc,startedAt:a.started_at_utc,finishedAt:a.finished_at_utc})),
+    experiments:s.experiments.map(experiment),
     intelligence:[],resources:{activeWorkers:s.agents.filter(a=>['running','leased'].includes(a.status)).length,
-      maxWorkers:s.resources.max_concurrent_workers??0,cpuCores:s.resources.cpu_cores,gpuCount:s.resources.gpu_count,
-      maxLaunches:s.resources.max_total_launches,runBudgetMinutes:s.resources.run_budget_minutes},
-    budget:null,health:{state:s.mode==='disconnected'?'offline':s.health.registry==='unavailable'||s.health.dispatcher==='unavailable'?'degraded':'healthy',
-      message:'Leaderboard '+s.mode+' · Registry '+s.health.registry+' · Dispatcher '+s.health.dispatcher}};
+      maxWorkers:s.resources.max_concurrent_workers??null,cpuCores:s.resources.cpu_cores,gpuCount:s.resources.gpu_count,
+      kaggleCli:s.resources.kaggle_cli_available,maxLaunches:s.resources.max_total_launches,runBudgetMinutes:s.resources.run_budget_minutes,scope:s.resources.scope},
+    budget:null,health:{state:s.mode==='disconnected'?'offline':s.health.registry==='unavailable'||s.health.dispatcher==='unavailable'?'degraded':
+      s.health.registry==='available'&&s.health.dispatcher==='available'?'healthy':'unknown',
+      message:'Registry '+s.health.registry+' · Dispatcher '+s.health.dispatcher}};
 }

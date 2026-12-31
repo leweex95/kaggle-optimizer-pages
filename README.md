@@ -1,68 +1,47 @@
-# Kaggle Optimizer Control Center
+# Kaggle Optimizer
 
-A responsive, dependency-free GitHub Pages dashboard for sanitized optimizer telemetry. Views cover Overview, Intelligence, Agents, Experiments, Resources and Configuration.
+A dependency-free dashboard for sanitized autonomous ML optimization telemetry. Explore the synthetic demo from Overview without running the coordinator.
 
 ## Run locally
 
 Requires Node.js 22 or newer.
 
 ```sh
+npm ci
 npm test
 npm run build
 python3 -m http.server 8080 --directory dist
 ```
 
-Open http://localhost:8080. The initial public snapshot is `null`, so the console starts disconnected. Choose **Explore fixture** to see explicitly synthetic examples. Switch back to the public snapshot under Configuration. The site never invents live values.
+Open http://localhost:8080. The public snapshot is read from `data/telemetry.json` and may be null. Demo data is explicitly synthetic. A published snapshot is a point-in-time observation. Live runtime status requires an authenticated loopback connection.
 
-## Telemetry contract
+## Browser verification
 
-The authoritative validator is `telemetry.js`. Version `1.0.0` accepts only the following fields. See `data/fixture.json` for a complete synthetic example. Publish a sanitized object to `data/telemetry.json` with `kind: "snapshot"`. Do not copy fixture values into production. Unknown fields and unsupported versions are rejected.
+```sh
+npx playwright install chromium
+TEST_DIST=1 SCREENSHOT_DIR=review-screenshots node tests/browser-smoke.mjs
+```
 
-| Field | Shape |
-| --- | --- |
-| schemaVersion, kind, generatedAt, competition | `1.0.0`, `snapshot` or `fixture`, ISO timestamp, public display name |
-| leaderboard | array of `{at, score, rank?}` |
-| incumbent | `{name, score?, rank?}` |
-| agents | array of `{id, role, state, provider, model, effort, updatedAt}` |
-| experiments | array of `{id, method, state, score?, delta?, updatedAt}` |
-| intelligence | array of `{id, category, title, observedAt}` |
-| resources | `{activeWorkers, maxWorkers, cpuPercent?, memoryPercent?}` |
-| budget | `{currency, spent, limit}` where currency is USD or EUR |
-| health | `{state, message}` |
+Build first. The smoke test checks desktop, tablet and mobile navigation, overflow, configuration persistence and validation, capability restrictions, authenticated control requests and refresh failure recovery against a mocked runtime. CI uploads screenshots for each view and viewport.
 
-Agent states are running, idle, queued, failed, complete. Experiment states are queued, running, accepted, rejected, failed. Intelligence categories are leaderboard, notebook, discussion, research. Health states are healthy, degraded, offline. Optional numbers may be null or omitted. Strings are limited to 160 characters and arrays to 2,000 entries. Scores and deltas use the backend's metric convention. A positive delta is displayed as supplied.
+## Runtime connection
 
-A snapshot is marked live for five minutes after its generation time, then stale. Timestamps over one minute in the future are stale. A fresh published snapshot is a recent observation, not proof of an open connection. Failed or invalid reads clear the displayed data and mark the console disconnected. Fixture mode is always labeled.
+Public Pages provides read-only snapshots and synthetic demos and never probes
+loopback. For local controls, run the backend's
+`scripts/Install-OptimizerLocal.ps1` once and open the desktop shortcut.
+The locally served dashboard authorizes the browser and renews sessions using
+same-origin requests. Pause and drain before applying settings. See the backend's
+`docs/dashboard-runtime.md` for setup, security and provider limits.
 
-## Configuration and local runtime
+## Data and security
 
-Configuration is saved in browser local storage. Export/import exchanges
-validated versioned JSON with concurrency, polling, launch and worker limits,
-remote slots and role routes. Public Pages provides read-only telemetry and
-synthetic fixtures. It never probes a local runtime.
+`telemetry.js` validates the version 1 public contract. `wire.js` decodes the allowlisted backend snapshot. Unknown fields and unsupported versions are rejected. Public leaderboard scores, reported incumbent metrics and rank are shown separately. Unknown values remain unavailable. A single reported metric is displayed with its name; multiple metrics are not collapsed into an arbitrary score.
 
-For authenticated controls, use the Windows desktop shortcut created by the
-backend's `scripts/Install-OptimizerLocal.ps1`. The same dashboard is served
-locally, with first-time browser authorization and automatic session renewal.
-See the backend's `docs/dashboard-runtime.md` for setup and security details.
+The current backend does not export paired CV deltas, evidence-to-experiment links, stage transitions, submission allowances, or a provider model catalog. These require explicit backend support. The pipeline shows available evidence and leaves unreported stages unclassified. Historical public leaderboard scores do not establish incumbent CV improvement.
 
-## Deployment and security
+The private exporter must review all values before publication. Schema validation cannot detect secrets in allowed strings. Never publish credentials, restricted data, private prompts or strategies. This site has no private repository access.
 
-The workflow tests and builds on pull requests and pushes to master, then deploys the static output to GitHub Pages on master. Pages must use GitHub Actions as its source. The workflow requests Pages enablement for a public repository.
+## Deployment
 
-The private exporter must sanitize and review every value before publication. Schema validation cannot detect secrets embedded in allowed strings. Never publish credentials, restricted competition data, raw notebook content or private strategies. The public site has no private-repository access. Use the private runtime for sensitive operational details and only publish explicitly approved aggregates. U02/U05 contract coordination is tracked in the private backend repository.
+Pull requests build and verify the static deployment artifact in Chromium. Pushes to master deploy through GitHub Pages Actions. The deployed site is https://leweex95.github.io/kaggle-optimizer-pages/.
 
-## Backend integration
-
-The dashboard accepts the backend's version 1 snake_case telemetry through
-`wire.js`. Published snapshots show observation freshness. When served by the
-local backend at 127.0.0.1, the connection adapter uses same-origin authenticated
-API requests and CSRF protection. No bearer token entry is required.
-
-The backend exports aggregate notebook and discussion coverage, registry
-outcomes and host-scoped worker data. Unknown cost is displayed as unmeasured.
-Standalone ChatGPT and TextGenHub are unavailable. Paid API access requires
-explicit operator configuration and a budget.
-
-
-The local connection adapter requires the companion backend Windows launcher.
