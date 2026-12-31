@@ -79,7 +79,9 @@ try{
  await localPage.locator('#feedback').getByText('Configuration applied to runtime.').waitFor();
  assert.equal(cfg.concurrency,3);
  for(const a of ['Start','Pause','Resume']){
+  const response=localPage.waitForResponse(r=>new URL(r.url()).pathname==='/api/'+a.toLowerCase() && r.request().method()==='POST');
   await localPage.getByRole('button',{name:a,exact:true}).click();
+  await response;
   await localPage.locator('#feedback').getByText('Runtime action accepted.').waitFor();
  }
  assert.deepEqual(actions,['/api/start','/api/pause','/api/resume']);
