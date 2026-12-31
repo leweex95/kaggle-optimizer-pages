@@ -48,6 +48,7 @@ try{
  await page.reload();assert.equal(await page.getByLabel('Concurrent workers').inputValue(),'4');
  await page.close();
  const localPage=await browser.newPage({viewport:{width:1280,height:900}});
+ localPage.on('dialog',d=>d.accept());
  const fixture=JSON.parse(await readFile('tests/backend.fixture.json','utf8'));
  fixture.mode='live';fixture.exported_at_utc=new Date().toISOString();
  fixture.runtime={state:'paused',mode:'dispatch',last_exit:null};
@@ -69,6 +70,7 @@ try{
  await localPage.goto(localBase+'/#configuration');
  await localPage.getByRole('button',{name:'Apply to runtime'}).waitFor();
  await localPage.reload();
+ await localPage.getByText('Runtime state · paused').waitFor();
  await localPage.getByRole('button',{name:'Apply to runtime'}).waitFor();
  assert.equal(await localPage.locator('option[value="chatgpt"]').isDisabled(),true);
  assert.equal(await localPage.locator('option[value="codex_api"]').isDisabled(),true);
