@@ -36,12 +36,31 @@ A snapshot is marked live for five minutes after its generation time, then stale
 
 ## Configuration and local runtime
 
-Configuration edits are saved in browser local storage. Export/import exchanges a validated JSON document with schemaVersion, concurrency, pollSeconds, budget and routes. Routes contain role, provider, model and effort. Roles are routine, research and audit, with at most one route per role. Providers are codex and textgnehub. Efforts are low, medium, high, xhigh, max and ultra. These are routing requests. The backend must enforce actual availability and limits.
-
-For optional local control, run a trusted backend on loopback and enter its base URL and bearer token in Configuration. It must implement authenticated `GET /telemetry` and `PUT /config` with the shapes above. The token exists only in page memory and is never exported or saved. Apply to runtime sends the edited configuration and saves it locally only after a successful response. The backend must authenticate every request, validate settings and enforce budgets. Configure CORS for the exact dashboard origin, including OPTIONS preflight for Authorization and Content-Type. Browser private-network and mixed-content policies may require serving the dashboard locally or using a trusted local HTTPS endpoint. Do not expose the runtime to the public internet.
+Configuration is saved in browser local storage. Export/import exchanges
+validated versioned JSON with concurrency, polling, launch and worker limits,
+remote slots and role routes. A loopback runtime connection supports authenticated
+configuration and lifecycle controls. The token stays in page memory. See
+the backend runtime guide for mode-specific limits and CORS setup.
 
 ## Deployment and security
 
 The workflow tests and builds on pull requests and pushes to master, then deploys the static output to GitHub Pages on master. Pages must use GitHub Actions as its source. The workflow requests Pages enablement for a public repository.
 
 The private exporter must sanitize and review every value before publication. Schema validation cannot detect secrets embedded in allowed strings. Never publish credentials, restricted competition data, raw notebook content or private strategies. The public site has no private-repository access. Use the private runtime for sensitive operational details and only publish explicitly approved aggregates. U02/U05 contract coordination is tracked in the private backend repository.
+
+## Backend integration
+
+The dashboard also accepts the private backend's version 1 snake_case
+telemetry contract through `wire.js`. Published snapshots show observation
+freshness. A local authenticated runtime provides configuration and lifecycle
+controls. Connect under Configuration using the URL and session token printed
+by `python -m kaggle_optimizer.runtime` in the backend checkout. See the
+backend's `docs/dashboard-runtime.md` for the startup command and mode-specific
+limits. Pause and drain before applying changes. The example fixture remains
+explicitly synthetic. Public snapshots are read-only and the token is kept in
+memory only.
+
+The backend exports aggregate notebook and discussion coverage, registry
+outcomes and host-scoped worker data. Unknown cost is displayed as unmeasured.
+Standalone ChatGPT and TextGenHub are unavailable. Paid API access requires
+explicit operator configuration and a budget.

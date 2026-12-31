@@ -1,0 +1,100 @@
+{
+  "schema_version": "1.0.0",
+  "competition": "example",
+  "exported_at_utc": "2026-12-31T12:01:00Z",
+  "mode": "fixture",
+  "competition_status": {
+    "leaderboard_status": "success",
+    "metric_direction": "higher_is_better",
+    "deadline_utc": null
+  },
+  "leaderboard": {
+    "observed_at_utc": "2026-12-31T12:00:00Z",
+    "age_seconds": 60,
+    "top_scores": [
+      {
+        "rank": 1,
+        "score": 0.82
+      }
+    ],
+    "history": [
+      {
+        "observed_at_utc": "2026-12-31T12:00:00Z",
+        "status": "success",
+        "top_score": 0.82,
+        "ranked_entries": null
+      }
+    ]
+  },
+  "incumbent": {
+    "id": 1,
+    "status": "succeeded",
+    "updated_at_utc": "2026-12-31T10:47:56Z",
+    "execution_compliance": null,
+    "scientific_validity": "verified",
+    "promotion_status": "promoted",
+    "metrics": [
+      {
+        "name": "auc",
+        "direction": "maximize",
+        "value": 0.76,
+        "uncertainty": null
+      }
+    ]
+  },
+  "experiments": [
+    {
+      "id": 1,
+      "status": "succeeded",
+      "updated_at_utc": "2026-12-31T10:47:56Z",
+      "execution_compliance": null,
+      "scientific_validity": "verified",
+      "promotion_status": "promoted",
+      "metrics": [
+        {
+          "name": "auc",
+          "direction": "maximize",
+          "value": 0.76,
+          "uncertainty": null
+        }
+      ]
+    }
+  ],
+  "agents": [],
+  "agents_scope": "host",
+  "intelligence_coverage": {
+    "notebooks": 0,
+    "discussions": 0,
+    "status": "unavailable",
+    "observed_at_utc": null
+  },
+  "provider_usage": [
+    {
+      "provider": "codex_exec",
+      "launches": 0,
+      "scope": "host",
+      "input_tokens": null,
+      "output_tokens": null,
+      "cost_usd": null
+    }
+  ],
+  "resources": {
+    "scope": "host",
+    "cpu_cores": 4,
+    "gpu_count": 0,
+    "kaggle_cli_available": null,
+    "max_concurrent_workers": null,
+    "max_total_launches": null,
+    "run_budget_minutes": null
+  },
+  "routing": [],
+  "health": {
+    "leaderboard": "fixture",
+    "registry": "available",
+    "dispatcher": "available",
+    "strategic_summary": "unavailable",
+    "strategic_updated_at_utc": null,
+    "competitor_intelligence": "unavailable",
+    "competitor_updated_at_utc": null
+  }
+}

@@ -25,15 +25,22 @@ export function validateTelemetry(x) { if (!telemetry(x)) throw new Error('Inval
 export function connectionState(data, now=Date.now(), staleAfter=300000) {
   if (!data) return 'disconnected';
   if (data.kind === 'fixture') return 'fixture';
+  if (data.sourceMode === 'disconnected') return 'disconnected';
+  if (data.sourceMode === 'stale') return 'stale';
   const age = now - Date.parse(data.generatedAt);
   return age < -60000 || age > staleAfter ? 'stale' : 'live';
 }
 export const defaultConfig = () => ({schemaVersion:VERSION, concurrency:2, pollSeconds:30,
-  budget:{currency:'USD', limit:10}, routes:[{role:'routine', provider:'codex', model:'configured-model', effort:'medium'}]});
-const route = obj({role:one('routine','research','audit'), provider:one('codex','textgnehub'), model:str, effort:one('low','medium','high','xhigh','max','ultra')});
-const configCheck = obj({schemaVersion:one(VERSION), concurrency:x=>int(x)&&x>=1&&x<=64,
-  pollSeconds:x=>int(x)&&x>=5&&x<=3600, budget:obj({currency:one('USD','EUR'),limit:nonneg}),
-  routes:x=>list(route,3)(x)&&x.length>0&&new Set(x.map(r=>r.role)).size===x.length});
+  maxLaunches:12, workerSeconds:7200, remoteSlots:1,
+  routes:[{role:'routine', provider:'codex_exec', model:'configured-supported-economical-model', effort:'medium'}]});
+const route = obj({role:one('routine','research','audit'),
+  provider:one('codex_exec','codex_api','chatgpt','textgenhub'),
+  model:x=>typeof x==='string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(x) && !/^(sk-|ghp_|github_pat_)/i.test(x),
+  effort:one('low','medium','high','xhigh','max','ultra')});
+const range=(lo,hi)=>x=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
+const configCheck = obj({schemaVersion:one(VERSION), concurrency:range(1,64), pollSeconds:range(5,30),
+  maxLaunches:range(1,100000), workerSeconds:range(1,1000000000), remoteSlots:range(1,64),
+  routes:x=>list(route,3)(x)&&x.some(r=>r.role==='routine')&&new Set(x.map(r=>r.role)).size===x.length});
 export function validateConfig(x) { if (!configCheck(x)) throw new Error('Invalid configuration'); return x; }
 export function localEndpoint(value) {
   const u = new URL(value);
