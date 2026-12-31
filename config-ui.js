@@ -19,7 +19,7 @@ export function configuration(s){
  const c=s.draft, connected=s.local && s.mode==='runtime' && s.connection==='connected';
  return heading('Configuration','Connect a runtime and manage execution settings.')+
  panel('Local runtime','Authenticated loopback connection',
- '<div class="runtime-summary"><div>'+badge(connected?'running':'offline')+' <b>'+esc(connected?'Connected':s.local?s.connection:'Public read-only')+'</b><p>'+esc(connected?'Runtime state · '+(s.data?.runtime?.state??'Not reported'):'Open the Kaggle Optimizer desktop shortcut to access local controls.')+'</p></div>'+
+ '<div class="runtime-summary"><div>'+badge(connected?'running':'offline')+' <b>'+esc(connected?'Connected':s.local?s.connection:'Public read-only')+'</b><p id="runtime-state">'+esc(connected?'Runtime state · '+(s.data?.runtime?.state??'Not reported'):'Open the Kaggle Optimizer desktop shortcut to access local controls.')+'</p></div>'+
  (connected?'<div class="actions">'+['start','pause','resume'].map(a=>'<button data-action="runtime-'+a+'">'+label(a)+'</button>').join('')+
  '<button data-action="disconnect">Disconnect</button><button data-action="revoke">Revoke trust</button>'+
  '<button data-action="autostart">'+(s.capabilities?.autostart?'Disable':'Enable')+' login startup</button></div>':
