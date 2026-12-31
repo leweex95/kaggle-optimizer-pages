@@ -64,3 +64,5 @@ outcomes and host-scoped worker data. Unknown cost is displayed as unmeasured.
 Standalone ChatGPT and TextGenHub are unavailable. Paid API access requires
 explicit operator configuration and a budget.
 
+
+The local connection adapter requires the companion backend Windows launcher.
