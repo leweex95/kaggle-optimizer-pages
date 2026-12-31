@@ -180,3 +180,44 @@ input[aria-invalid=true],select[aria-invalid=true]{border-color:var(--red)}
  nav a{justify-content:flex-start;white-space:normal}
  .chart text{font-size:16px}
 }
+
+/* Private operations console */
+#op-nav-count{margin-left:auto;color:var(--green);font-size:11px;font-variant-numeric:tabular-nums}
+.op-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--border);border-radius:12px;background:var(--surface);margin-bottom:26px;overflow:hidden}
+.op-summary>div{padding:13px 16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
+.op-summary span,.worker-meta,#op-count{display:block;color:var(--muted);font-size:12px}
+.op-summary strong{display:block;font-size:19px;font-weight:600;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.op-section-head,.worker-heading,.op-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.op-section-head{margin:20px 0 12px}.op-section-head h2,.op-dialog-head h2{font-size:20px;letter-spacing:-.035em}
+.worker-grid{display:grid;grid-template-columns:repeat(var(--slots,2),minmax(0,1fr));gap:12px}
+.worker-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:15px;min-width:0}
+.worker-id{font:11px ui-monospace,monospace;color:var(--dim);overflow-wrap:anywhere}
+.worker-heading h3{font-size:16px;letter-spacing:-.025em;overflow-wrap:anywhere}
+.worker-state{font-size:11px;border:1px solid var(--border);padding:4px 8px;border-radius:20px;color:var(--muted);text-transform:capitalize}
+.state-running{color:var(--green);border-color:#315c48}.state-blocked,.state-waiting{color:var(--amber);border-color:#6b5334}
+.state-failed,.state-cancelled{color:var(--red)}.state-completed{color:var(--green)}
+.worker-meta{margin:8px 0 12px;overflow-wrap:anywhere}
+.log-controls{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+.log-controls input,.log-controls select,.log-controls button{min-height:30px;font-size:11px;border:1px solid var(--border);border-radius:6px;background:var(--raised);color:var(--text);padding:4px 7px}
+.log-controls input{flex:1;min-width:90px}
+.op-log{height:170px;overflow:auto;background:#111214;border:1px solid var(--line);border-radius:8px;padding:8px;font:11px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;scrollbar-color:#45464c transparent}
+.log-line{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;margin-bottom:3px}
+.log-line time{color:var(--dim)}.log-line span,.inspect-section pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.log-empty,.op-empty{color:var(--muted);font-size:12px;padding:8px}.op-empty{grid-column:1/-1;padding:20px}
+.op-graph{padding:12px;overflow:auto}.op-graph svg{display:block;width:100%;max-height:600px}
+.op-graph g[role=button]{cursor:pointer}.op-graph g:focus-visible{outline:2px solid var(--accent)}
+.op-graph rect{fill:var(--raised);stroke:var(--border)}.op-graph text{fill:var(--text);font-size:12px}
+.graph-edge path{fill:none;stroke:#92939e;stroke-width:2}.graph-edge:hover path,.graph-edge:focus path{stroke:var(--accent);stroke-width:4}
+#op-dialog{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:14px;width:min(720px,94vw);max-height:85vh;padding:20px}
+#op-dialog::backdrop{background:#0009}.op-dialog-head{position:sticky;top:0;background:var(--surface);padding-bottom:12px}
+.inspect-section{padding:12px 0;border-top:1px solid var(--border)}.inspect-section h3{font-size:12px;color:var(--muted)}
+.inspect-section pre{font:12px/1.5 ui-monospace,Consolas,monospace;margin:6px 0}
+@media(max-width:1100px){.worker-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.worker-grid{grid-template-columns:1fr}.op-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+[hidden]{display:none!important}
+.op-graph svg{height:240px;max-height:240px}
+.log-controls input,.log-controls select{width:auto}
+.log-line{grid-template-columns:78px minmax(0,1fr)}
+.log-line time{white-space:nowrap}
+.edge-hit{fill:transparent;stroke:none;pointer-events:all}
+.graph-edge:hover .edge-hit,.graph-edge:focus .edge-hit{fill:#a59bff33}

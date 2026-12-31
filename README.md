@@ -45,3 +45,15 @@ The private exporter must review all values before publication. Schema validatio
 
 Pull requests build and verify the static deployment artifact in Chromium. Pushes to master deploy through GitHub Pages Actions. The deployed site is https://leweex95.github.io/kaggle-optimizer-pages/.
 
+
+## Live Operations
+
+The local dashboard connects to the private event stream after authorization.
+Live Operations displays observed workers, log search and filtering, dependency
+inspection, provider metadata and available usage. Its public demonstration is
+explicitly synthetic and never connects to localhost. Private prompts and logs
+are never included in the public telemetry contract.
+
+The browser smoke test captures the synthetic demonstration separately from
+published snapshots. Real provider costs remain unavailable unless the backend
+has a verified measurement.
