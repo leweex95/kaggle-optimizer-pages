@@ -97,7 +97,7 @@ try{
  await localPage.getByText('Runtime state · paused').waitFor();
  await localPage.getByRole('button',{name:'Apply to runtime'}).waitFor();
  assert.equal(await localPage.locator('option[value="chatgpt"]').isDisabled(),true);
- assert.equal(await localPage.locator('option[value="codex_api"]').isDisabled(),true);
+ assert.equal(await localPage.locator('option[value="codex_api"]').isDisabled(),false);
  await localPage.locator('[data-action="credential-set"][data-provider="deepseek"]').click();
  await localPage.getByLabel('API key').fill('test-secret-key');
  await localPage.getByRole('button',{name:'Store credential'}).click();
