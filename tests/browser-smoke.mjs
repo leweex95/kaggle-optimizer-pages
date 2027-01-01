@@ -102,10 +102,10 @@ try{
  await localPage.getByLabel('API key').fill('test-secret-key');
  await localPage.getByRole('button',{name:'Store credential'}).click();
  await localPage.locator('[data-action="credential-test"][data-provider="deepseek"]').click();
- await localPage.locator('#feedback').waitFor();
- assert.equal(await localPage.locator('#feedback').textContent(),'Connection verified');
+ await localPage.locator('#feedback').filter({hasText:'Connection verified'}).waitFor();
  assert.equal(await localPage.evaluate(()=>JSON.stringify(localStorage).includes('test-secret-key')),false);
  await localPage.locator('[data-action="credential-delete"][data-provider="deepseek"]').click();
+ await localPage.locator('#feedback').filter({hasText:'No credential'}).waitFor();
  await localPage.getByRole('button',{name:'Add agent'}).click();
  const agent=localPage.locator('.agent-editor').last();
  await agent.getByLabel('Provider').selectOption('deepseek');
