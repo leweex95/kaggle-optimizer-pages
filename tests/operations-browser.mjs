@@ -26,6 +26,7 @@ try{
    const reply=o=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(o));};
    if(p==='/api/session')return reply({connected:true,csrfToken:'fixture-csrf'});
    if(p==='/api/config')return reply(cfg);
+   if(p==='/api/provider-contract')return reply({schemaVersion:'1.0.0',credentialProviders:[],providers:{}});
    if(p==='/api/capabilities')return reply({mode:'continuous',providers:{codex_exec:true}});
    if(p==='/api/telemetry')return reply(fixture);
    if(p==='/api/operations')return reply({session:'synthetic',state:'running',fixture:true,concurrency,workerSeconds:7200,maxLaunches:12});
