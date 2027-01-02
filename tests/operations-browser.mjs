@@ -1,7 +1,7 @@
 // Browser verification against a synthetic same-origin SSE server.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {resolve,extname} from 'node:path';
+import {resolve,extname,relative,isAbsolute} from 'node:path';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
@@ -41,7 +41,7 @@ try{
     return;
    }
    try{
-    const file=resolve(root,'.'+(p==='/'?'/index.html':p));if(!file.startsWith(root+'/'))throw Error();
+    const file=resolve(root,'.'+(p==='/'?'/index.html':p));const rel=relative(root,file);if(rel.startsWith('..')||isAbsolute(rel))throw Error();
     res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json'})[extname(file)]||'application/octet-stream');
     res.end(await readFile(file));
    }catch{res.writeHead(404).end();}

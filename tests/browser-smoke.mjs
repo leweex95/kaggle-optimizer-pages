@@ -2,14 +2,14 @@
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
-import {resolve,extname,join} from 'node:path';
+import {resolve,extname,join,relative,isAbsolute} from 'node:path';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const root=resolve(process.env.TEST_DIST?'dist':'.');
 const server=createServer(async(req,res)=>{
  try{
   const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));
-  if(!path.startsWith(root+'/'))throw Error();
+  const rel=relative(root,path);if(rel.startsWith('..')||isAbsolute(rel))throw Error();
   res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json'})[extname(path)]??'application/octet-stream');
   res.end(await readFile(path));
  }catch{res.writeHead(404).end();}
