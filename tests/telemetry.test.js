@@ -29,3 +29,16 @@ test('runtime endpoints are loopback only',()=>{
  assert.equal(localEndpoint('http://127.0.0.1:8765/'),'http://127.0.0.1:8765');
  for(const url of ['https://example.com','http://localhost.evil.test','http://user@localhost','http://localhost/?token=x','file:///tmp/x']) assert.throws(()=>localEndpoint(url));
 });
+test('studio configuration validates agents, assignments, presets and explicit paid policy',()=>{
+ const c=defaultConfig();
+ c.routes[0]={role:'extract',agent_id:'extract-1',provider:'deepseek',model:'deepseek-v4-pro',effort:'high',system_prompt:'Check evidence',enabled:true};
+ c.studio={assignments:{research:'extract'},limits:{max_output_tokens:200},
+  paid:{authorizedProviders:['deepseek'],prices:{'deepseek:deepseek-v4-pro':{input:100,output:200,budget:300}}}};
+ assert.equal(validateConfig(c),c);
+ assert.throws(()=>validateConfig({...c,routes:[{...c.routes[0],enabled:false}]}));
+ assert.throws(()=>validateConfig({...c,studio:{...c.studio,assignments:{research:'missing'}}}));
+ assert.throws(()=>validateConfig({...c,routes:[{...c.routes[0],effort:'medium'}]}));
+ const preset=structuredClone(c);
+ c.studio.presets=[{name:'Research',config:preset}];
+ assert.equal(validateConfig(c),c);
+});

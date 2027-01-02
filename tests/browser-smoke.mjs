@@ -2,14 +2,14 @@
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
-import {resolve,extname,join} from 'node:path';
+import {resolve,extname,join,relative,isAbsolute} from 'node:path';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const root=resolve(process.env.TEST_DIST?'dist':'.');
 const server=createServer(async(req,res)=>{
  try{
   const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));
-  if(!path.startsWith(root+'/'))throw Error();
+  const rel=relative(root,path);if(rel.startsWith('..')||isAbsolute(rel))throw Error();
   res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json'})[extname(path)]??'application/octet-stream');
   res.end(await readFile(path));
  }catch{res.writeHead(404).end();}
@@ -57,12 +57,13 @@ try{
  const page=await browser.newPage({viewport:{width:1280,height:900}});
  await page.goto(base+'/#configuration');
  await page.getByLabel('Concurrent workers').fill('0');
- await page.getByRole('button',{name:'Save local draft'}).click();
+ await page.getByRole('button',{name:'Save draft'}).click();
  assert.equal(await page.getByLabel('Concurrent workers').getAttribute('aria-invalid'),'true');
  await page.getByLabel('Concurrent workers').fill('4');
- await page.getByRole('button',{name:'Save local draft'}).click();
- assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ko-config-v1')).concurrency),4);
- await page.reload();assert.equal(await page.getByLabel('Concurrent workers').inputValue(),'4');
+ await page.getByRole('button',{name:'Save draft'}).click();
+ assert.equal(await page.getByLabel('Concurrent workers').inputValue(),'4');
+ assert.equal(await page.evaluate(()=>localStorage.getItem('ko-config-v1')),null);
+ await page.reload();assert.equal(await page.getByLabel('Concurrent workers').inputValue(),'2');
  await page.close();
  const localPage=await browser.newPage({viewport:{width:1280,height:900}});
  localPage.on('dialog',d=>d.accept());
@@ -76,7 +77,12 @@ try{
   if(path==='/api/session')return route.fulfill(authorized?{json:{connected:true,csrfToken:'test-csrf'}}:{status:401,json:{}});
   if(req.method()!=='GET')assert.equal(req.headers()['x-csrf-token'],'test-csrf');
   let body={ok:true};
-  if(path==='/api/capabilities')body={mode:'dispatch',autostart:false,providers:{codex_exec:true,codex_api:false,chatgpt:false,textgenhub:false}};
+  if(path==='/api/provider-contract')body={credentialProviders:['deepseek','codex_api'],providers:{deepseek:{efforts:['low','high','max'],models:['deepseek-v4-pro']}}};
+  if(path==='/api/credentials/status')body={configured:false};
+  if(path==='/api/credentials/set') {assert.equal(req.postDataJSON().secret,'test-secret-key');body={configured:true};}
+  if(path==='/api/credentials/test')body={valid:true};
+  if(path==='/api/credentials/delete')body={configured:false};
+  if(path==='/api/capabilities')body={mode:'dispatch',autostart:false,providers:{codex_exec:true,codex_api:false,deepseek:true,chatgpt:false,textgenhub:true}};
   if(path==='/api/operations')body={session:null,state:fixture.runtime.state,concurrency:cfg.concurrency};
   if(path==='/api/config'&&req.method()==='GET')body=cfg;
   if(path==='/api/config'&&req.method()==='PUT')cfg=req.postDataJSON();
@@ -91,11 +97,36 @@ try{
  await localPage.getByText('Runtime state · paused').waitFor();
  await localPage.getByRole('button',{name:'Apply to runtime'}).waitFor();
  assert.equal(await localPage.locator('option[value="chatgpt"]').isDisabled(),true);
- assert.equal(await localPage.locator('option[value="codex_api"]').isDisabled(),true);
+ assert.equal(await localPage.locator('option[value="codex_api"]').isDisabled(),false);
+ await localPage.locator('[data-action="credential-set"][data-provider="deepseek"]').click();
+ await localPage.getByLabel('API key').fill('test-secret-key');
+ await localPage.getByRole('button',{name:'Store credential'}).click();
+ await localPage.locator('[data-action="credential-test"][data-provider="deepseek"]').click();
+ await localPage.locator('#feedback').filter({hasText:'Connection verified'}).waitFor();
+ assert.equal(await localPage.evaluate(()=>JSON.stringify(localStorage).includes('test-secret-key')),false);
+ await localPage.locator('[data-action="credential-delete"][data-provider="deepseek"]').click();
+ await localPage.locator('#feedback').filter({hasText:'No credential'}).waitFor();
+ await localPage.getByRole('button',{name:'Add agent'}).click();
+ const agent=localPage.locator('.agent-editor').last();
+ await agent.getByLabel('Provider').selectOption('deepseek');
+ await localPage.locator('.agent-editor').last().getByLabel('System prompt').fill('Check evidence');
+ await localPage.getByRole('button',{name:'Assign role'}).click();
+ await localPage.locator('.assignment-row').last().getByLabel('Assigned agent').selectOption('agent-1');
+ await localPage.getByLabel('Authorize DeepSeek API').check();
+ await localPage.getByRole('button',{name:'Add model pricing'}).click();
+ const price=localPage.locator('.price-row').last();
+ await price.getByLabel('Paid provider').selectOption('deepseek');
+ await price.getByLabel('Model ID').fill('deepseek-v4-pro');
+ await price.getByLabel('Input rate').fill('1000000');
+ await price.getByLabel('Output rate').fill('1000000');
+ await price.getByLabel('Provider budget').fill('500000');
  await localPage.getByLabel('Concurrent workers').fill('3');
  await localPage.getByRole('button',{name:'Apply to runtime'}).click();
  await localPage.locator('#feedback').getByText('Configuration applied to runtime.').waitFor();
  assert.equal(cfg.concurrency,3);
+ assert.equal(cfg.routes[1].provider,'deepseek');
+ assert.equal(cfg.routes[1].system_prompt,'Check evidence');
+ assert.equal(cfg.studio.assignments['role-1'],'agent-1');
  for(const a of ['Start','Pause','Resume']){
   const response=localPage.waitForResponse(r=>new URL(r.url()).pathname==='/api/'+a.toLowerCase() && r.request().method()==='POST');
   await localPage.getByRole('button',{name:a,exact:true}).click();

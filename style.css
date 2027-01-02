@@ -221,3 +221,13 @@ input[aria-invalid=true],select[aria-invalid=true]{border-color:var(--red)}
 .log-line time{white-space:nowrap}
 .edge-hit{fill:transparent;stroke:none;pointer-events:all}
 .graph-edge:hover .edge-hit,.graph-edge:focus .edge-hit{fill:#a59bff33}
+.agent-editor{display:block;padding:16px}
+.agent-editor-head,.provider-access,.assignment-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.agent-editor-head{margin-bottom:12px}
+.agent-editor textarea{resize:vertical;min-height:70px;width:100%;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px}
+.provider-access{padding:10px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.provider-access p{color:var(--muted);font-size:12px}
+.assignment-row{justify-content:flex-start;flex-wrap:wrap;margin:10px 0}
+dialog{color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:12px;max-width:min(440px,95vw)}
+.price-row{border:1px solid var(--border);border-radius:8px;padding:12px;margin:10px 0}
+.paid-check{display:inline-flex;align-items:center;gap:6px;margin:8px 14px 8px 0}

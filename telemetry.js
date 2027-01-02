@@ -33,15 +33,33 @@ export function connectionState(data, now=Date.now(), staleAfter=300000) {
 export const defaultConfig = () => ({schemaVersion:VERSION, concurrency:2, pollSeconds:30,
   maxLaunches:12, workerSeconds:7200, remoteSlots:1,
   routes:[{role:'routine', provider:'codex_exec', model:'configured-supported-economical-model', effort:'medium'}]});
-const route = obj({role:one('routine','research','audit'),
-  provider:one('codex_exec','codex_api','chatgpt','textgenhub'),
-  model:x=>typeof x==='string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(x) && !/^(sk-|ghp_|github_pat_)/i.test(x),
-  effort:one('low','medium','high','xhigh','max','ultra')});
+const key=x=>typeof x==='string' && /^[A-Za-z0-9_-]{1,80}$/.test(x);
+const model=x=>typeof x==='string' && /^[A-Za-z0-9][A-Za-z0-9._:/ -]{0,127}$/.test(x) && !/^(sk-|ghp_|github_pat_)/i.test(x);
 const range=(lo,hi)=>x=>Number.isSafeInteger(x)&&x>=lo&&x<=hi;
-const configCheck = obj({schemaVersion:one(VERSION), concurrency:range(1,64), pollSeconds:range(5,30),
-  maxLaunches:range(1,100000), workerSeconds:range(1,1000000000), remoteSlots:range(1,64),
-  routes:x=>list(route,3)(x)&&x.some(r=>r.role==='routine')&&new Set(x.map(r=>r.role)).size===x.length});
-export function validateConfig(x) { if (!configCheck(x)) throw new Error('Invalid configuration'); return x; }
+const providers={codex_exec:['low','medium','high','xhigh'],codex_api:['low','medium','high','xhigh'],
+ deepseek:['low','high','max'],textgenhub:['low','medium','high','xhigh','max','ultra']};
+const route=obj({role:key,provider:one(...Object.keys(providers)),model,effort:one('low','medium','high','xhigh','max','ultra'),
+ agent_id:optional(key),system_prompt:optional(x=>typeof x==='string'&&x.length<=16000),enabled:optional(x=>typeof x==='boolean')});
+function checkConfig(x,nested=false){
+ const base={schemaVersion:one(VERSION),concurrency:range(1,64),pollSeconds:range(5,30),maxLaunches:range(1,100000),
+ workerSeconds:range(1,1000000000),remoteSlots:range(1,64),routes:list(route,32)};
+ const shape=obj({...base,studio:optional(v=>v&&typeof v==='object'&&!Array.isArray(v)&&
+   Object.keys(v).every(k=>['assignments','limits','presets','paid'].includes(k))&&
+   (!v.paid||(Array.isArray(v.paid.authorizedProviders)&&v.paid.authorizedProviders.every(p=>['codex_api','deepseek'].includes(p))&&
+    v.paid.prices&&Object.entries(v.paid.prices).every(([k,p])=>/^(codex_api|deepseek):[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(k)&&
+    ['input','output','budget'].every(n=>range(1,Number.MAX_SAFE_INTEGER)(p[n])))))&&
+   (!v.assignments||Object.entries(v.assignments).every(([k,a])=>key(k)&&key(a)))&&
+   (!v.limits||Object.entries(v.limits).every(([k,a])=>k==='budgets'?Object.entries(a).every(([p,n])=>['codex_api','deepseek'].includes(p)&&range(1,Number.MAX_SAFE_INTEGER)(n)):
+     ['max_input_tokens','max_output_tokens','timeout_seconds','retries'].includes(k)&&range(k==='retries'?0:1,Number.MAX_SAFE_INTEGER)(a)))&&
+   (!v.presets||(!nested&&Array.isArray(v.presets)&&v.presets.length<=12&&new Set(v.presets.map(p=>p.name)).size===v.presets.length&&
+    v.presets.every(p=>obj({name:x=>typeof x==='string'&&/^[A-Za-z0-9 _-]{1,60}$/.test(x),config:x=>checkConfig(x,true)})(p)))) )});
+ if(!shape(x)||!x.routes.length||!x.routes.some(r=>r.enabled!==false))return false;
+ const ids=x.routes.map(r=>r.agent_id??r.role),roles=x.routes.map(r=>r.role);
+ return new Set(ids).size===ids.length&&new Set(roles).size===roles.length&&
+  x.routes.every(r=>providers[r.provider].includes(r.effort)&&(r.provider!=='deepseek'||['deepseek-flash','deepseek-v4-pro'].includes(r.model)))&&
+  Object.values(x.studio?.assignments??{}).every(a=>x.routes.some(r=>r.role===a&&r.enabled!==false));
+}
+export function validateConfig(x) { if (!checkConfig(x)) throw new Error('Invalid configuration'); return x; }
 export function localEndpoint(value) {
   const u = new URL(value);
   if (!['http:','https:'].includes(u.protocol) || !['localhost','127.0.0.1','[::1]'].includes(u.hostname) || u.username || u.password || u.search || u.hash) throw new Error('Use a loopback HTTP(S) URL without credentials or query');
